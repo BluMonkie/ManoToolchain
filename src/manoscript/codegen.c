@@ -38,13 +38,14 @@ static void emit_data_section(CodegenState *state);
 static void emit_var_data_section(CodegenState *state);
 static void emit_const_data_section(CodegenState *state);
 static void emit_temp_data_section(CodegenState *state);
-static void emit_branches_section(CodegenState *state);
 static void emit_function_section(CodegenState *state);
 
 static void emit(CodegenState *state, ManoInst inst);
 
 static const char *get_next_temporary(CodegenState *state);
 static const char *pop_temporary(CodegenState *state);
+static const char *get_next_label(CodegenState *state);
+static const char *get_next_label_immediate(CodegenState *state);
 
 static char get_base36_char(unsigned int i);
 static bool is_alphanumeric(char c);
@@ -90,7 +91,6 @@ void emit_instructions(CodegenState *state) {
         .type = INST_REG_HLT,
     });
     emit_function_section(state);
-    emit_branches_section(state);
     emit_intrinsics(state);
     emit_data_section(state);
     emit(state, (ManoInst) { .type = INST_PSI_END });
@@ -149,40 +149,58 @@ static void emit_block_inst(CodegenState *state, BlockStmt *stmt) {
 
 static void emit_if_inst(CodegenState *state, IfStmt *stmt) {
     emit_expr_inst(state, stmt->condition);
+    const char *then_l = get_next_label(state);
+    
     emit(state, (ManoInst) {
         .type = INST_REG_SZA,
     });
-
-    const char *lreturn = symbol_get_label(&state->symbols);
-    const char *lthen = symbol_get_label_for_block(&state->symbols, stmt->then_arm, lreturn);
-    const char *lelse = symbol_get_label_for_block(&state->symbols, stmt->else_arm, lreturn);
-
     emit(state, (ManoInst) {
         .type = INST_MEM_BUN,
-        .argument = lthen,
+        .argument = then_l,
     });
     if (stmt->else_arm != nullptr) {
-        emit(state, (ManoInst) {
-            .type = INST_MEM_BUN,
-            .argument = lelse,
-        });
+        emit_stmt_inst(state, stmt->else_arm);
     }
-    state->pending_label = lreturn;
+
+    size_t bun_idx = state->instructions.size;
+    emit(state, (ManoInst) {
+        .type = INST_MEM_BUN,
+    });
+    state->pending_label = then_l;
+    emit_stmt_inst(state, stmt->then_arm);
+
+    const char *end_l = get_next_label_immediate(state);
+    ((ManoInst *) vector_at(&state->instructions, bun_idx))->argument = end_l;
+    state->pending_label = end_l;
 }
 
 static void emit_while_inst(CodegenState *state, WhileStmt *stmt) {
-    const char *lreturn = symbol_get_label(&state->symbols);
-    const char *lloop = symbol_get_label_for_block(&state->symbols, stmt->body, lreturn);
-    
-    state->pending_label = lreturn;
+    const char *start_l = get_next_label_immediate(state);
+    const char *loop_l = get_next_label(state);;
+    const char *endl_l = get_next_label(state);;
+
+    state->pending_label = start_l;
     emit_expr_inst(state, stmt->condition);
     emit(state, (ManoInst) {
         .type = INST_REG_SZA,
     });
     emit(state, (ManoInst) {
         .type = INST_MEM_BUN,
-        .argument = lloop,
+        .argument = loop_l,
     });
+    emit(state, (ManoInst) {
+        .type = INST_MEM_BUN,
+        .argument = endl_l,
+    });
+    state->pending_label = loop_l;
+    emit_stmt_inst(state, stmt->body);
+    emit(state, (ManoInst) {
+        .type = INST_MEM_BUN,
+        .argument = start_l,
+    });
+
+
+    state->pending_label = endl_l;
 }
 
 static void emit_asm_inst(CodegenState *state, AsmStmt *stmt) {
@@ -558,20 +576,6 @@ static void emit_temp_data_section(CodegenState *state) {
     }
 }
 
-static void emit_branches_section(CodegenState *state) {
-    for (size_t i = 0; i < state->symbols.label_map.size; i++) {
-        LabelPair *pair = vector_at(&state->symbols.label_map, i);
-        if (pair->stmt == nullptr) continue;
-
-        state->pending_label = pair->label;
-        emit_stmt_inst(state, pair->stmt);
-        emit(state, (ManoInst) {
-            .type = INST_MEM_BUN,
-            .argument = pair->return_label,
-        });
-    }
-}
-
 static void emit_function_section(CodegenState *state) {
     for (size_t i = 0; i < state->symbols.functions.size; i++) {
         FunDeclStmt *fun = vector_at(&state->symbols.functions, i);
@@ -614,6 +618,29 @@ static const char *get_next_temporary(CodegenState *state) {
     vector_push(&state->temporaries, label);
     return vector_at(&state->temporaries, state->temporaries.size - 1);
 }
+
+static const char *get_next_label(CodegenState *state) {
+    int size = state->label_count++;
+    
+    char label[4];
+
+    label[0] = 'l' + (size / (36 * 36));
+    label[1] = get_base36_char(size / 36);
+    label[2] = get_base36_char(size % 36);
+    label[3] = '\0';
+
+    return arena_alloc_type(&state->arena, sizeof(char) * 4, label);
+}
+
+static const char *get_next_label_immediate(CodegenState *state) {
+    if (state->pending_label != nullptr) {
+        const char *label = state->pending_label;
+        state->pending_label = nullptr;
+        return label;
+    }
+    return get_next_label(state);
+}
+
 
 static const char *pop_temporary(CodegenState *state) {
     if (state->temp_depth == 0) return nullptr;

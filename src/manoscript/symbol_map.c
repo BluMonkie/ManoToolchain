@@ -12,7 +12,6 @@
 
 static void next_var_sym(SymbolMap *map, char out[4]);
 static void next_const_sym(SymbolMap *map, char out[4]);
-static void next_label_sym(SymbolMap *map, char out[4]);
 static void next_fun_label_sym(SymbolMap *map, char out[4]);
 static char get_base36_char(unsigned int i);
 
@@ -23,7 +22,6 @@ SymbolMap symbol_map_new() {
     SymbolMap map = {
         .symbol_map = vector_new(sizeof(SymbolPair)),
         .const_map = vector_new(sizeof(ConstPair)),
-        .label_map = vector_new(sizeof(LabelPair)),
         .functions = vector_new(sizeof(FunDeclStmt)),
         .fun_scopes = vector_new(sizeof(FunScopePair)),
         .arena = arena_new(),
@@ -37,7 +35,6 @@ void symbol_map_free(SymbolMap *map) {
     scope_free(map->scope);
     vector_free(&map->symbol_map);
     vector_free(&map->const_map);
-    vector_free(&map->label_map);
     vector_free(&map->functions);
     vector_free(&map->fun_scopes);
     arena_drop(&map->arena);
@@ -201,35 +198,6 @@ const char *symbol_get_map_const(SymbolMap *map, int num) {
     return mangled;
 }
 
-const char *symbol_get_label(SymbolMap *map) {
-    char *label = arena_alloc(&map->arena, sizeof(char) * 4);
-    next_label_sym(map, label);
-
-    LabelPair pair = {
-        .label = label,
-        .stmt = nullptr,
-        .return_label = nullptr,
-    };
-
-    vector_push(&map->label_map, &pair);
-    return label;
-}
-
-const char *symbol_get_label_for_block(SymbolMap *map, Stmt *stmt, const char *return_label) {
-    char *label = arena_alloc(&map->arena, sizeof(char) * 4);
-    next_label_sym(map, label);
-
-    LabelPair pair = {
-        .label = label,
-        .stmt = stmt,
-        .return_label = arena_alloc_type(&map->arena, sizeof(char) * 4, return_label),
-    };
-
-    vector_push(&map->label_map, &pair);
-
-    return label;
-}
-
 void symbol_push_scope(SymbolMap *map) {
     Scope *scope = scope_new(map, map->scope);
 
@@ -273,15 +241,6 @@ static void next_const_sym(SymbolMap *map, char out[4]) {
     int size = map->const_map.size;
 
     out[0] = 'a' + (size / (36 * 36));
-    out[1] = get_base36_char(size / 36);
-    out[2] = get_base36_char(size % 36);
-    out[3] = '\0';
-}
-
-static void next_label_sym(SymbolMap *map, char out[4]) {
-    int size = map->label_map.size;
-    
-    out[0] = 'l' + (size / (36 * 36));
     out[1] = get_base36_char(size / 36);
     out[2] = get_base36_char(size % 36);
     out[3] = '\0';

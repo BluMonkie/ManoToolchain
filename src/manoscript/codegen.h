@@ -14,6 +14,7 @@ typedef struct {
     Arena arena;
     IntrinsicEntry intrinsics[INT_COUNT];
     int temp_depth;
+    int label_count;
     const char *pending_label;
     bool is_builtin;
 } CodegenState;

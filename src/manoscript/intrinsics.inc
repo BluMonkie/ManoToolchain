@@ -4,9 +4,11 @@
 #include "symbol_map.h"
 #include <stddef.h>
 
+static const char *get_next_label(CodegenState *state);
+static const char *get_next_label_immediate(CodegenState *state);
 static void emit(CodegenState *state, ManoInst inst);
-static const char *get_intrinsic_arg(CodegenState *state, Intrinsic intr);
 
+static const char *get_intrinsic_arg(CodegenState *state, Intrinsic intr);
 typedef void (*IntrinsicEmitter)(CodegenState *state, const char*);
 
 const char *enable_intrinsic(CodegenState *state, Intrinsic intr) {
@@ -15,7 +17,7 @@ const char *enable_intrinsic(CodegenState *state, Intrinsic intr) {
         return entry->label;
     }
 
-    entry->label = symbol_get_label(&state->symbols);
+    entry->label = get_next_label(state);
     entry->enabled = true;
     entry->intr = intr;
 
@@ -28,8 +30,7 @@ const char *enable_intrinsic(CodegenState *state, Intrinsic intr) {
 
 static void emit_cmp_ls(CodegenState *state, const char *label) {
     const char *true_c = symbol_get_map_const(&state->symbols, 1);
-
-    const char *false_lab = symbol_get_label(&state->symbols);
+    const char *false_lab = get_next_label(state);
 
     emit(state, (ManoInst) {
         .type = INST_PSI_HEX,
@@ -66,7 +67,7 @@ static void emit_cmp_ls(CodegenState *state, const char *label) {
 static void emit_cmp_gr(CodegenState *state, const char *label) {
     const char *true_c = symbol_get_map_const(&state->symbols, 1);
 
-    const char *false_lab = symbol_get_label(&state->symbols);
+    const char *false_lab = get_next_label(state);
 
     emit(state, (ManoInst) {
         .type = INST_PSI_HEX,
@@ -103,7 +104,7 @@ static void emit_cmp_gr(CodegenState *state, const char *label) {
 static void emit_cmp_lseq(CodegenState *state, const char *label) {
     const char *true_c = symbol_get_map_const(&state->symbols, 1);
 
-    const char *true_lab = symbol_get_label(&state->symbols);
+    const char *true_lab = get_next_label(state);
 
     emit(state, (ManoInst) {
         .type = INST_PSI_HEX,
@@ -140,7 +141,7 @@ static void emit_cmp_lseq(CodegenState *state, const char *label) {
 static void emit_cmp_greq(CodegenState *state, const char *label) {
     const char *true_c = symbol_get_map_const(&state->symbols, 1);
 
-    const char *true_lab = symbol_get_label(&state->symbols);
+    const char *true_lab = get_next_label(state);
 
     emit(state, (ManoInst) {
         .type = INST_PSI_HEX,
@@ -177,7 +178,7 @@ static void emit_cmp_greq(CodegenState *state, const char *label) {
 static void emit_cmp_eq(CodegenState *state, const char *label) {
     const char *true_c = symbol_get_map_const(&state->symbols, 1);
 
-    const char *false_lab = symbol_get_label(&state->symbols);
+    const char *false_lab = get_next_label(state);
 
     emit(state, (ManoInst) {
         .type = INST_PSI_HEX,
@@ -214,7 +215,7 @@ static void emit_cmp_eq(CodegenState *state, const char *label) {
 static void emit_cmp_neq(CodegenState *state, const char *label) {
     const char *true_c = symbol_get_map_const(&state->symbols, 1);
 
-    const char *true_lab = symbol_get_label(&state->symbols);
+    const char *true_lab = get_next_label(state);
 
     emit(state, (ManoInst) {
         .type = INST_PSI_HEX,
@@ -250,9 +251,9 @@ static void emit_cmp_neq(CodegenState *state, const char *label) {
 
 static void emit_bit_lsh(CodegenState *state, const char *label) {
     const char *arg = get_intrinsic_arg(state, INT_BIT_LSH);
-    const char *temp = symbol_get_label(&state->symbols);
-    const char *llsh = symbol_get_label(&state->symbols);
-    const char *lloop = symbol_get_label(&state->symbols);
+    const char *temp = get_next_label(state);
+    const char *llsh = get_next_label(state);
+    const char *lloop = get_next_label(state);
 
     emit(state, (ManoInst) {
         .type = INST_PSI_HEX,
@@ -324,9 +325,9 @@ static void emit_bit_lsh(CodegenState *state, const char *label) {
 
 static void emit_bit_rsh(CodegenState *state, const char *label) {
     const char *arg = get_intrinsic_arg(state, INT_BIT_RSH);
-    const char *temp = symbol_get_label(&state->symbols);
-    const char *lrsh = symbol_get_label(&state->symbols);
-    const char *lloop = symbol_get_label(&state->symbols);
+    const char *temp = get_next_label(state);
+    const char *lrsh = get_next_label(state);
+    const char *lloop = get_next_label(state);
 
     emit(state, (ManoInst) {
         .type = INST_PSI_HEX,
@@ -398,8 +399,8 @@ static void emit_bit_rsh(CodegenState *state, const char *label) {
 
 static void emit_bit_xor(CodegenState *state, const char *label) {
     const char *arg = get_intrinsic_arg(state, INT_BIT_XOR);
-    const char *l1 = symbol_get_label(&state->symbols);
-    const char *l2 = symbol_get_label(&state->symbols);
+    const char *l1 = get_next_label(state);
+    const char *l2 = get_next_label(state);
 
     emit(state, (ManoInst) {
         .type = INST_PSI_HEX,
@@ -479,7 +480,7 @@ static void emit_bit_xor(CodegenState *state, const char *label) {
 
 static void emit_bit_or(CodegenState *state, const char *label) {
     const char *arg = get_intrinsic_arg(state, INT_BIT_OR);
-    const char *l1 = symbol_get_label(&state->symbols);
+    const char *l1 = get_next_label(state);
     
     emit(state, (ManoInst) {
         .type = INST_PSI_HEX,
@@ -527,12 +528,12 @@ static void emit_bit_or(CodegenState *state, const char *label) {
 static void emit_arth_mul(CodegenState *state, const char *label) {
     const char *count_c = symbol_get_map_const(&state->symbols, -16);
     const char *arg = get_intrinsic_arg(state, INT_ARTH_MUL);
-    const char *prod_l = symbol_get_label(&state->symbols);
-    const char *mult_l = symbol_get_label(&state->symbols);
-    const char *count_l = symbol_get_label(&state->symbols);
-    const char *add_l = symbol_get_label(&state->symbols);
-    const char *add_end_l = symbol_get_label(&state->symbols);
-    const char *loop_l = symbol_get_label(&state->symbols);
+    const char *prod_l = get_next_label(state);
+    const char *mult_l = get_next_label(state);
+    const char *count_l = get_next_label(state);
+    const char *add_l = get_next_label(state);
+    const char *add_end_l = get_next_label(state);
+    const char *loop_l = get_next_label(state);
     
     emit(state, (ManoInst) {
         .type = INST_PSI_HEX,
@@ -651,20 +652,20 @@ static void emit_arth_mul(CodegenState *state, const char *label) {
 static void emit_arth_div(CodegenState *state, const char *label) {
     const char *arg = get_intrinsic_arg(state, INT_ARTH_DIV);
     const char *count_c = symbol_get_map_const(&state->symbols, -16);
-    const char *rem_l = symbol_get_label(&state->symbols);
-    const char *div_l = symbol_get_label(&state->symbols);
-    const char *count_l = symbol_get_label(&state->symbols);
-    const char *sign_l = symbol_get_label(&state->symbols);
-    const char *rem_neg_l = symbol_get_label(&state->symbols);
+    const char *rem_l = get_next_label(state);
+    const char *div_l = get_next_label(state);
+    const char *count_l = get_next_label(state);
+    const char *sign_l = get_next_label(state);
+    const char *rem_neg_l = get_next_label(state);
     
-    const char *loop_l = symbol_get_label(&state->symbols);
-    const char *sub_l = symbol_get_label(&state->symbols);
-    const char *sub_end_l = symbol_get_label(&state->symbols);
-    const char *arg_neg_end_l = symbol_get_label(&state->symbols);
-    const char *div_not_neg_l = symbol_get_label(&state->symbols);
-    const char *div_neg_end_l = symbol_get_label(&state->symbols);
-    const char *ret_pos_l = symbol_get_label(&state->symbols);
-    const char *rem_not_neg_l = symbol_get_label(&state->symbols);
+    const char *loop_l = get_next_label(state);
+    const char *sub_l = get_next_label(state);
+    const char *sub_end_l = get_next_label(state);
+    const char *arg_neg_end_l = get_next_label(state);
+    const char *div_not_neg_l = get_next_label(state);
+    const char *div_neg_end_l = get_next_label(state);
+    const char *ret_pos_l = get_next_label(state);
+    const char *rem_not_neg_l = get_next_label(state);
     
     // save remainder label for remainder intrinsic
     state->intrinsics[INT_ARTH_DIV].rem_label = rem_l;
@@ -1007,7 +1008,7 @@ static const char *get_intrinsic_arg(CodegenState *state, Intrinsic intr) {
     }
     const char **label = &state->intrinsics[intr].arg_label;
     if (*label == nullptr) {
-        *label = symbol_get_label(&state->symbols);
+        *label = get_next_label(state);
     }
     return *label;
 }

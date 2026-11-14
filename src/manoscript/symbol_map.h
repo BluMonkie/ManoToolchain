@@ -8,6 +8,11 @@
 #include "common/vector.h"
 #include "defs.h"
 
+typedef struct Scope {
+    struct Scope *parent;
+    Vector symbols;
+} Scope;
+
 typedef enum {
     SYMBOL_VAR,
     SYMBOL_FUN,
@@ -32,17 +37,6 @@ typedef struct {
 } ConstPair;
 
 typedef struct {
-    char *label;
-    Stmt *stmt;
-    char *return_label;
-} LabelPair;
-
-typedef struct Scope {
-    struct Scope *parent;
-    Vector symbols;
-} Scope;
-
-typedef struct {
     FunDeclStmt *fun;
     Scope *scope;
 } FunScopePair;
@@ -51,7 +45,6 @@ typedef struct {
     Scope *scope;
     Vector symbol_map;
     Vector const_map;
-    Vector label_map;
     Vector functions;
     Vector fun_scopes;
     Arena arena;
@@ -67,8 +60,6 @@ const char *symbol_get_map_symbol_in_scope(SymbolMap *map, StringSlice str, bool
 const char *symbol_get_map_symbol(SymbolMap *map, StringSlice str, bool is_builtin);
 const char *symbol_get_map_const(SymbolMap *map, int num);
 FunDeclStmt *symbol_get_function(SymbolMap *map, StringSlice str, bool is_builtin);
-const char *symbol_get_label(SymbolMap *map);
-const char *symbol_get_label_for_block(SymbolMap *map, Stmt *stmt, const char *return_label);
 
 void symbol_push_scope(SymbolMap *map);
 void symbol_pop_scope(SymbolMap *map);
