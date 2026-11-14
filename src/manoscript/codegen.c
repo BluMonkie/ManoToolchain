@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <stdarg.h>
 
 #include "codegen.h"
 #include "common/arena.h"
@@ -49,6 +50,7 @@ static const char *get_next_label_immediate(CodegenState *state);
 
 static char get_base36_char(unsigned int i);
 static bool is_alphanumeric(char c);
+static const char *debug_message(CodegenState *state, const char *format, ...);
 
 CodegenState codegen_new(Program *program) {
     return (CodegenState) {
@@ -132,6 +134,7 @@ static void emit_var_decl_inst(CodegenState *state, VarDeclStmt *stmt) {
         emit(state, (ManoInst) {
             .type = INST_MEM_STA,
             .argument = symbol_get_map_symbol(&state->symbols, stmt->identifier->lexeme, state->is_builtin),
+            .comment = debug_message(state, "expr -> %.*s", stmt->identifier->lexeme.len, stmt->identifier->lexeme.start),
         });
     }
 }
@@ -157,6 +160,7 @@ static void emit_if_inst(CodegenState *state, IfStmt *stmt) {
     emit(state, (ManoInst) {
         .type = INST_MEM_BUN,
         .argument = then_l,
+        .comment = debug_message(state, "if true -> then"),
     });
     if (stmt->else_arm != nullptr) {
         emit_stmt_inst(state, stmt->else_arm);
@@ -165,6 +169,7 @@ static void emit_if_inst(CodegenState *state, IfStmt *stmt) {
     size_t bun_idx = state->instructions.size;
     emit(state, (ManoInst) {
         .type = INST_MEM_BUN,
+        .comment = debug_message(state, "end if"),
     });
     state->pending_label = then_l;
     emit_stmt_inst(state, stmt->then_arm);
@@ -176,8 +181,8 @@ static void emit_if_inst(CodegenState *state, IfStmt *stmt) {
 
 static void emit_while_inst(CodegenState *state, WhileStmt *stmt) {
     const char *start_l = get_next_label_immediate(state);
-    const char *loop_l = get_next_label(state);;
-    const char *endl_l = get_next_label(state);;
+    const char *loop_l = get_next_label(state);
+    const char *endl_l = get_next_label(state);
 
     state->pending_label = start_l;
     emit_expr_inst(state, stmt->condition);
@@ -187,18 +192,20 @@ static void emit_while_inst(CodegenState *state, WhileStmt *stmt) {
     emit(state, (ManoInst) {
         .type = INST_MEM_BUN,
         .argument = loop_l,
+        .comment = debug_message(state, "while true -> loop body"),
     });
     emit(state, (ManoInst) {
         .type = INST_MEM_BUN,
         .argument = endl_l,
+        .comment = debug_message(state, "while false -> exit loop"),
     });
     state->pending_label = loop_l;
     emit_stmt_inst(state, stmt->body);
     emit(state, (ManoInst) {
         .type = INST_MEM_BUN,
         .argument = start_l,
+        .comment = debug_message(state, "repeat while loop"),
     });
-
 
     state->pending_label = endl_l;
 }
@@ -284,6 +291,7 @@ static void emit_assignment_expr(CodegenState *state, AssignmentExpr *expr) {
     emit(state, (ManoInst) {
         .type = INST_MEM_STA,
         .argument = symbol_get_map_symbol(&state->symbols, expr->id->lexeme, expr->builtin),
+        .comment = debug_message(state, "%.*s = AC", expr->id->lexeme.len, expr->id->lexeme.start),
     });
 }
 
@@ -487,6 +495,7 @@ static void emit_identifier_expr(CodegenState *state, IdentifierExpr *expr) {
     emit(state, (ManoInst) {
         .type = INST_MEM_LDA,
         .argument = label,
+        .comment = debug_message(state, "load %.*s", expr->id->lexeme.len, expr->id->lexeme.start),
     });
 }
 
@@ -523,12 +532,14 @@ static void emit_call_expr(CodegenState *state, CallExpr *expr) {
         emit(state, (ManoInst) {
             .type = INST_MEM_STA,
             .argument = param->mangled,
+            .comment = debug_message(state, "arg %.*s", param->identifier->lexeme.len, param->identifier->lexeme.start),
         });
     }
 
     emit(state, (ManoInst) {
         .type = INST_MEM_BSA,
         .argument = symbol_get_map_symbol(&state->symbols, fun->identifier->lexeme, expr->builtin),
+        .comment = debug_message(state, "call %.*s", expr->callee->lexeme.len, expr->callee->lexeme.start),
     });
 }
 
@@ -547,6 +558,7 @@ static void emit_var_data_section(CodegenState *state) {
             .type = INST_PSI_DEC,
             .label = pair->mangled,
             .argument = "0",
+            .comment = debug_message(state, "var %.*s", pair->sym_name.len, pair->sym_name.start),
         });
     }
 }
@@ -560,6 +572,7 @@ static void emit_const_data_section(CodegenState *state) {
             .type = INST_PSI_DEC,
             .label = pair->mangled,
             .argument = pair->value_str,
+            .comment = debug_message(state, "constant %s", pair->value_str),
         });
     }
 }
@@ -572,6 +585,7 @@ static void emit_temp_data_section(CodegenState *state) {
             .type = INST_PSI_DEC,
             .label = label,
             .argument = "0",
+            .comment = debug_message(state, "temp %s", label),
         });
     }
 }
@@ -586,6 +600,7 @@ static void emit_function_section(CodegenState *state) {
             .type = INST_PSI_HEX,
             .label = label,
             .argument = "0",
+            .comment = debug_message(state, "fun %s%.*s", fun->is_builtin ? "@" : "", fun->identifier->lexeme.len, fun->identifier->lexeme.start),
         });
         emit_block_inst(state, fun->body);
         if (fun->output != nullptr) {
@@ -598,6 +613,7 @@ static void emit_function_section(CodegenState *state) {
             .type = INST_MEM_BUN,
             .argument = label,
             .indirect = true,
+            .comment = debug_message(state, "return %.*s", fun->identifier->lexeme.len, fun->identifier->lexeme.start),
         });
         symbol_pop_scope(&state->symbols);
     }
@@ -665,4 +681,28 @@ static char get_base36_char(unsigned int i) {
 
 static bool is_alphanumeric(char c) {
     return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || (c >= '0' && c <= '9');
+}
+
+static const char *debug_message(CodegenState *state, const char *format, ...) {
+    if (!state->debug) return nullptr;
+
+    va_list args, args_copy;
+    
+    va_start(args, format);
+    va_copy(args_copy, args);
+
+    int length = vsnprintf(NULL, 0, format, args_copy);
+    va_end(args_copy);
+
+    // Check for formatting errors
+    if (length < 0) {
+        va_end(args);
+        return "";
+    }
+
+    char *buffer = arena_alloc(&state->arena, (size_t)length + 1);
+    vsnprintf(buffer, (size_t)length + 1, format, args);
+    va_end(args);
+
+    return buffer;
 }

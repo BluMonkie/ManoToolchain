@@ -4,7 +4,7 @@
 
 typedef struct {
     bool had_error;
-    
+    bool debug;
     bool print_help;
     bool print_version;
     bool dump_tokens;

@@ -21,7 +21,7 @@ const char BUILTIN_SRC[] = {
 void print_help() {
     printf("ManoScript - A programming language targeting mano basic computer\n");
     printf("Usage: manoscript [options] input_file.ms\n");
-    printf("Valid options: --help, --version, --dump-tokens, --dump-ast, --output output_file\n");
+    printf("Valid options: --help, --version, --debug, --dump-tokens, --dump-ast, --output output_file\n");
 }
 
 void print_version() {
@@ -109,6 +109,7 @@ int main(int argc, char **argv) {
     }
 
     CodegenState state = codegen_new(&prog);
+    state.debug = options.debug;
     emit_instructions(&state);
 
     if (options.output_file_path == NULL) {

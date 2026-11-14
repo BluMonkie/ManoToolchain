@@ -6,6 +6,7 @@
 
 typedef enum {
     CLI_UNKNOWN,
+    CLI_DEBUG,
     CLI_NOT_ARGUMENT,
     CLI_OUTPUT,
     CLI_HELP,
@@ -18,6 +19,7 @@ CliArgument argument_from_string(const char *arg) {
     if (strcmp(arg, "--help") == 0) return CLI_HELP;
     else if (strcmp(arg, "--version") == 0) return CLI_VERSION;
     else if (strcmp(arg, "--output") == 0) return CLI_OUTPUT;
+    else if (strcmp(arg, "--debug") == 0) return CLI_DEBUG;
     else if (strcmp(arg, "--dump-tokens") == 0) return CLI_DUMP_TOKENS;
     else if (strcmp(arg, "--dump-ast") == 0) return CLI_DUMP_AST;
     else if (strncmp(arg, "--", 2) == 0) return CLI_UNKNOWN;
@@ -51,6 +53,9 @@ CliOptions parse_cli_arguments(int argc, char **argv) {
                 }
                 char *output_file = argv[++i];
                 options.output_file_path = output_file;
+                break;
+            case CLI_DEBUG:
+                options.debug = true;
                 break;
             case CLI_UNKNOWN:
                 options.had_error = true;

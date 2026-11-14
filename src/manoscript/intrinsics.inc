@@ -7,6 +7,7 @@
 static const char *get_next_label(CodegenState *state);
 static const char *get_next_label_immediate(CodegenState *state);
 static void emit(CodegenState *state, ManoInst inst);
+static const char *debug_message(CodegenState *state, const char *format, ...);
 
 static const char *get_intrinsic_arg(CodegenState *state, Intrinsic intr);
 typedef void (*IntrinsicEmitter)(CodegenState *state, const char*);
@@ -36,6 +37,7 @@ static void emit_cmp_ls(CodegenState *state, const char *label) {
         .type = INST_PSI_HEX,
         .argument = "0",
         .label = label,
+        .comment = debug_message(state, "intrinsic __cmp_ls (<)"),
     });
     emit(state, (ManoInst) {
         .type = INST_REG_SNA,
@@ -73,6 +75,7 @@ static void emit_cmp_gr(CodegenState *state, const char *label) {
         .type = INST_PSI_HEX,
         .argument = "0",
         .label = label,
+        .comment = debug_message(state, "intrinsic __cmp_gr (>)"),
     });
     emit(state, (ManoInst) {
         .type = INST_REG_SPA,
@@ -110,6 +113,7 @@ static void emit_cmp_lseq(CodegenState *state, const char *label) {
         .type = INST_PSI_HEX,
         .argument = "0",
         .label = label,
+        .comment = debug_message(state, "intrinsic __cmp_lseq (<=)"),
     });
     emit(state, (ManoInst) {
         .type = INST_REG_SPA,
@@ -147,6 +151,7 @@ static void emit_cmp_greq(CodegenState *state, const char *label) {
         .type = INST_PSI_HEX,
         .argument = "0",
         .label = label,
+        .comment = debug_message(state, "intrinsic __cmp_greq (>=)"),
     });
     emit(state, (ManoInst) {
         .type = INST_REG_SNA,
@@ -184,6 +189,7 @@ static void emit_cmp_eq(CodegenState *state, const char *label) {
         .type = INST_PSI_HEX,
         .argument = "0",
         .label = label,
+        .comment = debug_message(state, "intrinsic __cmp_eq (==)"),
     });
     emit(state, (ManoInst) {
         .type = INST_REG_SZA,
@@ -221,6 +227,7 @@ static void emit_cmp_neq(CodegenState *state, const char *label) {
         .type = INST_PSI_HEX,
         .argument = "0",
         .label = label,
+        .comment = debug_message(state, "intrinsic __cmp_neq (!=)"),
     });
     emit(state, (ManoInst) {
         .type = INST_REG_SZA,
@@ -259,6 +266,7 @@ static void emit_bit_lsh(CodegenState *state, const char *label) {
         .type = INST_PSI_HEX,
         .argument = "0",
         .label = label,
+        .comment = debug_message(state, "intrinsic __lsh (<<)"),
     });
     emit(state, (ManoInst) {
         .type = INST_REG_SZA,
@@ -333,6 +341,7 @@ static void emit_bit_rsh(CodegenState *state, const char *label) {
         .type = INST_PSI_HEX,
         .argument = "0",
         .label = label,
+        .comment = debug_message(state, "intrinsic __rsh (>>)"),
     });
     emit(state, (ManoInst) {
         .type = INST_REG_SZA,
@@ -406,6 +415,7 @@ static void emit_bit_xor(CodegenState *state, const char *label) {
         .type = INST_PSI_HEX,
         .argument = "0",
         .label = label,
+        .comment = debug_message(state, "intrinsic __xor (^)"),
     });
     // Preserve B
     emit(state, (ManoInst) {
@@ -486,6 +496,7 @@ static void emit_bit_or(CodegenState *state, const char *label) {
         .type = INST_PSI_HEX,
         .argument = "0",
         .label = label,
+        .comment = debug_message(state, "intrinsic __or (|)"),
     });
     emit(state, (ManoInst) {
         .type = INST_REG_CMA,
@@ -539,6 +550,7 @@ static void emit_arth_mul(CodegenState *state, const char *label) {
         .type = INST_PSI_HEX,
         .argument = "0",
         .label = label,
+        .comment = debug_message(state, "intrinsic __mul (*)"),
     });
     emit(state, (ManoInst) {
         .type = INST_MEM_STA,
@@ -675,6 +687,7 @@ static void emit_arth_div(CodegenState *state, const char *label) {
         .type = INST_PSI_HEX,
         .argument = "0",
         .label = label,
+        .comment = debug_message(state, "intrinsic __div (/)"),
     });
     emit(state, (ManoInst) { // Check if divisor is negative
         .type = INST_REG_SNA,
@@ -961,6 +974,7 @@ static void emit_arth_rem(CodegenState *state, const char *label) {
         .type = INST_PSI_HEX,
         .argument = "0",
         .label = label,
+        .comment = debug_message(state, "intrinsic __rem (%%)"),
     });
     emit(state, (ManoInst) {
         .type = INST_MEM_BSA,

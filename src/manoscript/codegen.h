@@ -17,6 +17,7 @@ typedef struct {
     int label_count;
     const char *pending_label;
     bool is_builtin;
+    bool debug;
 } CodegenState;
 
 CodegenState codegen_new(Program *program);

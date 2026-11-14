@@ -145,4 +145,5 @@ typedef struct {
     ManoInstType type;
     bool indirect;
     const char *argument;
+    const char *comment;
 } ManoInst;

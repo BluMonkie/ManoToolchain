@@ -35,6 +35,11 @@ static void write_inst(const ManoInst *inst, FILE *stream) {
     } else {
         fprintf(stream, "%s %s", get_inst_name(type), inst->argument);
     }
+
+    if (inst->comment != nullptr) {
+        fprintf(stream, " / %s", inst->comment);
+    }
+
     fprintf(stream, "\n");
 }
 
