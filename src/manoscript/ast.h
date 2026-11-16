@@ -61,6 +61,7 @@ typedef struct {
 
 struct Expr {
     ExprType type;
+    StringSlice lexeme;
     union {
         UnaryExpr unary;
         BinaryExpr binary;
@@ -131,6 +132,7 @@ typedef struct {
 
 struct Stmt {
     StmtType type;
+    StringSlice lexeme;
     union {
         VarDeclStmt var_decl;
         FunDeclStmt fun_decl;

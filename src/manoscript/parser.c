@@ -92,6 +92,8 @@ static Stmt parse_decl(ParserState *state) {
 }
 
 static Stmt parse_vardecl(ParserState *state) {
+    Token *var_tok = previous(state);
+
     Token *id = consume(state, TOKEN_IDENTIFIER);
     consume(state, TOKEN_COLON);
     Token *type = consume(state, TOKEN_IDENTIFIER);
@@ -101,20 +103,26 @@ static Stmt parse_vardecl(ParserState *state) {
         Expr expr = parse_expr(state);
         init = arena_alloc_type(&state->arena, sizeof(expr), &expr);
     }
+    consume(state, TOKEN_SEMICOLON);
 
     Stmt stmt = {
         .type = STMT_VARDECL,
+        .lexeme = {
+            .start = var_tok->lexeme.start,
+            .len = previous(state)->lexeme.start - var_tok->lexeme.start + previous(state)->lexeme.len,
+        },
         .var_decl = {
             .identifier = id,
             .type_identifier = type,
             .initializer = init,
         }
     };
-    consume(state, TOKEN_SEMICOLON);
     return stmt;
 }
 
 static Stmt parse_fundecl(ParserState *state) {
+    Token *fun_tok = previous(state);
+
     FunDeclStmt stmt = {0};
 
     stmt.identifier = consume(state, TOKEN_IDENTIFIER);
@@ -149,12 +157,19 @@ static Stmt parse_fundecl(ParserState *state) {
     }
 
     consume(state, TOKEN_LEFT_BRACE);
+
+    StringSlice lexeme = {
+        .start = fun_tok->lexeme.start,
+        .len = previous(state)->lexeme.start - fun_tok->lexeme.start + previous(state)->lexeme.len,
+    };
+
     Stmt body = parse_block(state);
     stmt.body = arena_alloc_type(&state->arena, sizeof(BlockStmt), &body.block);
 
     return (Stmt) {
         .type = STMT_FUNDECL,
         .fun_decl = stmt,
+        .lexeme = lexeme,
     };
 }
 
@@ -173,6 +188,7 @@ static Stmt parse_statement(ParserState *state) {
     Expr *expr = arena_alloc_type(&state->arena, sizeof(parsed), &parsed);
     Stmt stmt = (Stmt) {
         .type = STMT_EXPRESSION,
+        .lexeme = expr->lexeme,
         .expr = { expr },
     };
 
@@ -181,12 +197,15 @@ static Stmt parse_statement(ParserState *state) {
 }
 
 static Stmt parse_asm(ParserState *state) {
+    Token *asm_tok = previous(state);
+
     consume(state, TOKEN_LEFT_BRACE);
     Token *asm_block = consume(state, TOKEN_ASM_BLOCK);
     consume(state, TOKEN_RIGHT_BRACE);
 
     return (Stmt) {
         .type = STMT_ASM,
+        .lexeme = asm_tok->lexeme,
         .asm = {
             .asm = asm_block,
         }
@@ -194,6 +213,7 @@ static Stmt parse_asm(ParserState *state) {
 }
 
 static Stmt parse_block(ParserState *state) {
+    Token *prev = previous(state);
     Vector stmts = vector_new(sizeof(Stmt));
 
     while (!is_at_end(state) && !match(state, TOKEN_RIGHT_BRACE)) {
@@ -203,6 +223,10 @@ static Stmt parse_block(ParserState *state) {
 
     return (Stmt) {
         .type = STMT_BLOCK,
+        .lexeme = {
+            .start = prev->lexeme.start,
+            .len = previous(state)->lexeme.start - prev->lexeme.start + previous(state)->lexeme.len,
+        },
         .block = {
             .stmts = stmts,
         }
@@ -210,7 +234,14 @@ static Stmt parse_block(ParserState *state) {
 }
 
 static Stmt parse_if_stmt(ParserState *state) {
+    Token *if_tok = previous(state);
+
     Expr expr = parse_expr(state);
+
+    StringSlice lexeme = {
+        .start = if_tok->lexeme.start,
+        .len = previous(state)->lexeme.start - if_tok->lexeme.start + previous(state)->lexeme.len,
+    };
 
     consume(state, TOKEN_LEFT_BRACE);
     Stmt then_arm = parse_block(state);
@@ -230,6 +261,7 @@ static Stmt parse_if_stmt(ParserState *state) {
 
     return (Stmt) {
         .type = STMT_IF,
+        .lexeme = lexeme,
         .if_stmt = {
             .condition = arena_alloc_type(&state->arena, sizeof(expr), &expr),
             .then_arm = arena_alloc_type(&state->arena, sizeof(then_arm), &then_arm),
@@ -239,13 +271,21 @@ static Stmt parse_if_stmt(ParserState *state) {
 }
 
 static Stmt parse_while_stmt(ParserState *state) {
+    Token *while_tok = previous(state);
+
     Expr expr = parse_expr(state);
+
+    StringSlice lexeme = {
+        .start = while_tok->lexeme.start,
+        .len = previous(state)->lexeme.start - while_tok->lexeme.start + previous(state)->lexeme.len,
+    };
 
     consume(state, TOKEN_LEFT_BRACE);
     Stmt body = parse_block(state);
 
     return (Stmt) {
         .type = STMT_WHILE,
+        .lexeme = lexeme,
         .while_stmt = {
             .condition = arena_alloc_type(&state->arena, sizeof(expr), &expr),
             .body = arena_alloc_type(&state->arena, sizeof(body), &body),
@@ -267,6 +307,7 @@ static Expr parse_assignment(ParserState *state) {
         peek_next(state) != nullptr && peek_next(state)->type == TOKEN_EQUAL;
 
     if (is_builtin_assign || is_normal_assign) {
+        Token *tok = peek(state);
         if (is_builtin_assign) {
             advance(state);
         }
@@ -277,9 +318,12 @@ static Expr parse_assignment(ParserState *state) {
         advance(state);
 
         Expr expr = parse_assignment(state);
-
         return (Expr) {
             .type = EXPR_ASSIGNMENT,
+            .lexeme = {
+                .start = tok->lexeme.start,
+                .len = previous(state)->lexeme.start - tok->lexeme.start + previous(state)->lexeme.len,
+            },
             .assignment = {
                 .id = id,
                 .value = arena_alloc_type(&state->arena, sizeof(expr), &expr),
@@ -301,6 +345,10 @@ static Expr parse_comparison(ParserState *state) {
 
         expr = (Expr) {
             .type = EXPR_BINARY,
+            .lexeme = {
+                .start = expr.lexeme.start,
+                .len = previous(state)->lexeme.start - expr.lexeme.start + previous(state)->lexeme.len,
+            },
             .binary = {
                 .left = arena_alloc_type(&state->arena, sizeof(expr), &expr),
                 .op = tok,
@@ -322,6 +370,10 @@ static Expr parse_bitwise_expr(ParserState *state) {
 
         expr = (Expr) {
             .type = EXPR_BINARY,
+            .lexeme = {
+                .start = expr.lexeme.start,
+                .len = previous(state)->lexeme.start - expr.lexeme.start + previous(state)->lexeme.len,
+            },
             .binary = {
                 .left = arena_alloc_type(&state->arena, sizeof(expr), &expr),
                 .op = tok,
@@ -343,6 +395,10 @@ static Expr parse_shift_expr(ParserState *state) {
 
         expr = (Expr) {
             .type = EXPR_BINARY,
+            .lexeme = {
+                .start = expr.lexeme.start,
+                .len = previous(state)->lexeme.start - expr.lexeme.start + previous(state)->lexeme.len,
+            },
             .binary = {
                 .left = arena_alloc_type(&state->arena, sizeof(expr), &expr),
                 .op = tok,
@@ -364,6 +420,10 @@ static Expr parse_term(ParserState *state) {
 
         expr = (Expr) {
             .type = EXPR_BINARY,
+            .lexeme = {
+                .start = expr.lexeme.start,
+                .len = previous(state)->lexeme.start - expr.lexeme.start + previous(state)->lexeme.len,
+            },
             .binary = {
                 .left = arena_alloc_type(&state->arena, sizeof(expr), &expr),
                 .op = tok,
@@ -385,6 +445,10 @@ static Expr parse_factor(ParserState *state) {
 
         expr = (Expr) {
             .type = EXPR_BINARY,
+            .lexeme = {
+                .start = expr.lexeme.start,
+                .len = previous(state)->lexeme.start - expr.lexeme.start + previous(state)->lexeme.len,
+            },
             .binary = {
                 .left = arena_alloc_type(&state->arena, sizeof(expr), &expr),
                 .op = tok,
@@ -404,6 +468,10 @@ static Expr parse_unary(ParserState *state) {
 
         return (Expr) {
             .type = EXPR_UNARY,
+            .lexeme = {
+                .start = tok->lexeme.start,
+                .len = previous(state)->lexeme.start - tok->lexeme.start + previous(state)->lexeme.len,
+            },
             .unary = {
                 .op = tok,
                 .operand = arena_alloc_type(&state->arena, sizeof(expr), &expr),
@@ -416,12 +484,18 @@ static Expr parse_unary(ParserState *state) {
 
 static Expr parse_primary(ParserState *state) {
     if (match(state, TOKEN_LEFT_PAREN)) {
+        Token *tok = previous(state);
+
         Expr expr = parse_expr(state);
         Expr *ptr = arena_alloc_type(&state->arena, sizeof(expr), &expr);
 
         consume(state, TOKEN_RIGHT_PAREN);
         return (Expr) {
             .type = EXPR_GROUPING,
+            .lexeme = {
+                .start = tok->lexeme.start,
+                .len = previous(state)->lexeme.start - tok->lexeme.start + previous(state)->lexeme.len,
+            },
             .grouping = {
                 .expr = ptr,
             }
@@ -434,6 +508,7 @@ static Expr parse_primary(ParserState *state) {
     } else if (match(state, TOKEN_NUMBER)) {
         return (Expr) {
             .type = EXPR_LITERAL,
+            .lexeme = previous(state)->lexeme,
             .literal = {
                 .type = LIT_NUMBER,
                 .num = previous(state)->data.number,
@@ -451,6 +526,7 @@ static Expr parse_identifier_or_call(ParserState *state, bool is_builtin) {
 
     if (!match(state, TOKEN_LEFT_PAREN)) return (Expr) {
         .type = EXPR_IDENTIFIER,
+        .lexeme = id->lexeme,
         .identifier = {
             .id = id,
             .builtin = is_builtin,
@@ -470,6 +546,10 @@ static Expr parse_identifier_or_call(ParserState *state, bool is_builtin) {
 
     return (Expr) {
         .type = EXPR_CALL,
+        .lexeme = {
+                .start = id->lexeme.start,
+                .len = previous(state)->lexeme.start - id->lexeme.start + previous(state)->lexeme.len,
+        },
         .call = {
             .callee = id,
             .arguments = arguments,
