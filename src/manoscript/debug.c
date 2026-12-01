@@ -324,7 +324,7 @@ static void print_stmt(FILE *stream, Stmt *stmt, const char *prefix, bool last) 
                 snprintf(params_prefix, sizeof(params_prefix), "%s|   ", child_prefix);
 
                 for (size_t i = 0; i < stmt->fun_decl.parameters.size; i++) {
-                    FunParameter *param = vector_at(&stmt->fun_decl.parameters, i);
+                    VarDeclStmt *param = vector_at(&stmt->fun_decl.parameters, i);
                     char p_buf[256];
                     snprintf(p_buf, sizeof(p_buf), "%.*s: %.*s",
                         param->identifier ? (int)param->identifier->lexeme.len : 6,
@@ -489,6 +489,10 @@ static void print_stmt(FILE *stream, Stmt *stmt, const char *prefix, bool last) 
             }
             break;
         }
+
+        case STMT_PSEUDO_EN_BUILTIN:
+        case STMT_PSEUDO_DIS_BUILTIN:
+            break;
     }
 }
 

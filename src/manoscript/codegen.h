@@ -9,7 +9,7 @@
 typedef struct {
     Vector instructions;
     Program *program;
-    SymbolMap symbols;
+    SymbolMap *symbols;
     Vector temporaries;
     Arena arena;
     IntrinsicEntry intrinsics[INT_COUNT];
@@ -20,7 +20,7 @@ typedef struct {
     bool debug;
 } CodegenState;
 
-CodegenState codegen_new(Program *program);
+CodegenState codegen_new(Program *program, SymbolMap *symbols);
 void codegen_free(CodegenState *state);
 
 void emit_instructions(CodegenState *state);

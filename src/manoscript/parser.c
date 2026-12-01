@@ -126,7 +126,7 @@ static Stmt parse_fundecl(ParserState *state) {
     FunDeclStmt stmt = {0};
 
     stmt.identifier = consume(state, TOKEN_IDENTIFIER);
-    stmt.parameters = vector_new(sizeof(FunParameter));
+    stmt.parameters = vector_new(sizeof(VarDeclStmt));
 
     consume(state, TOKEN_LEFT_PAREN);
     while (!is_at_end(state) && !match(state, TOKEN_RIGHT_PAREN)) {
@@ -137,7 +137,7 @@ static Stmt parse_fundecl(ParserState *state) {
             consume(state, TOKEN_COMMA);
         }
         
-        FunParameter param = {
+        VarDeclStmt param = {
             .identifier = id,
             .type_identifier = type,
         };
@@ -149,11 +149,11 @@ static Stmt parse_fundecl(ParserState *state) {
         consume(state, TOKEN_COLON);
         Token *type = consume(state, TOKEN_IDENTIFIER);
 
-        FunParameter param = {
+        VarDeclStmt return_type = {
             .identifier = id,
             .type_identifier = type,
         };
-        stmt.output = arena_alloc_type(&state->arena, sizeof(param), &param);
+        stmt.output = arena_alloc_type(&state->arena, sizeof(return_type), &return_type);
     }
 
     consume(state, TOKEN_LEFT_BRACE);

@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+#include "analyzer.h"
 #include "asm_writer.h"
 #include "codegen.h"
 #include "common/file.h"
@@ -8,6 +9,8 @@
 #include "debug.h"
 #include "parser.h"
 #include "cli.h"
+#include "symbol_map.h"
+#include "common/vector.h"
 
 #define MS_FILE_EXTENSION ".ms"
 #define MANO_ASM_FILE_EXTENSION ".masm"
@@ -108,9 +111,17 @@ int main(int argc, char **argv) {
         free(ast_file_path);
     }
 
-    CodegenState state = codegen_new(&prog);
-    state.debug = options.debug;
-    emit_instructions(&state);
+    SymbolMap symbols = symbol_map_new();
+
+    AnalyzerState analyzer = analyzer_new(prog, &symbols);
+    analyze_program(&analyzer);
+    if (analyzer.had_error || symbols.had_error) {
+        exit(EXIT_FAILURE);
+    }
+
+    CodegenState codegen = codegen_new(&prog, &symbols);
+    codegen.debug = options.debug;
+    emit_instructions(&codegen);
 
     if (options.output_file_path == NULL) {
         options.output_file_path = replace_or_add_extension(options.input_file_path, MS_FILE_EXTENSION, MANO_ASM_FILE_EXTENSION);
@@ -126,7 +137,12 @@ int main(int argc, char **argv) {
         fprintf(stderr, "ERROR: Can't write to file %s.\n", options.output_file_path);
         exit(EXIT_FAILURE);
     }
-    write_asm(state.instructions, output_file);
+    write_asm(codegen.instructions, output_file);
     fclose(output_file);
     free(options.output_file_path);
+    
+    codegen_free(&codegen);
+    analyzer_free(&analyzer);
+    symbol_map_free(&symbols);
+    vector_free(&prog.statements);
 }

@@ -4,6 +4,8 @@
 #include "common/vector.h"
 #include <stddef.h>
 
+typedef struct Symbol Symbol;
+
 typedef enum {
     EXPR_BINARY,
     EXPR_UNARY,
@@ -13,6 +15,11 @@ typedef enum {
     EXPR_LITERAL,
     EXPR_CALL,
 } ExprType;
+
+typedef struct Scope {
+    struct Scope *parent;
+    Vector symbols;
+} Scope;
 
 typedef struct Expr Expr;
 
@@ -34,10 +41,12 @@ typedef struct {
 typedef struct {
     Token *id;
     bool builtin;
+    Symbol *sym;
 } IdentifierExpr;
 
 typedef struct {
     Token *id;
+    Symbol *sym;
     Expr *value;
     bool builtin;
 } AssignmentExpr;
@@ -55,6 +64,7 @@ typedef struct {
 
 typedef struct {
     Token *callee;
+    Symbol *sym;
     Vector arguments;
     bool builtin;
 } CallExpr;
@@ -91,6 +101,7 @@ typedef struct {
     Token *identifier;
     Token *type_identifier;
     Expr *initializer;
+    Symbol *sym;
 } VarDeclStmt;
 
 typedef struct {
@@ -114,20 +125,14 @@ typedef struct {
 
 typedef struct {
     Token *asm;
+    const char *substituted;
 } AsmStmt;
 
 typedef struct {
     Token *identifier;
-    Token *type_identifier;
-    const char *mangled;
-} FunParameter;
-
-typedef struct {
-    Token *identifier;
     Vector parameters;
-    FunParameter *output;
+    VarDeclStmt *output;
     BlockStmt *body;
-    bool is_builtin;
 } FunDeclStmt;
 
 struct Stmt {

@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
+#include <stdarg.h>
 
 #include "symbol_map.h"
 #include "ast.h"
@@ -10,20 +11,22 @@
 #include "common/vector.h"
 #include "defs.h"
 
-static void next_var_sym(SymbolMap *map, char out[4]);
-static void next_const_sym(SymbolMap *map, char out[4]);
-static void next_fun_label_sym(SymbolMap *map, char out[4]);
+static const char *next_var_sym(SymbolMap *map);
+static const char *next_const_sym(SymbolMap *map);
+static const char *next_fun_label_sym(SymbolMap *map);
 static char get_base36_char(unsigned int i);
+
+static ManoType get_type(SymbolMap *map, int line, StringSlice name);
+static bool comp_str_slice(StringSlice slice, const char *str);
+static void error(SymbolMap *map, int line, const char *msg, ...);
 
 static Scope *scope_new(SymbolMap *map, Scope *parent);
 static void scope_free(Scope *scope);
 
 SymbolMap symbol_map_new() {
     SymbolMap map = {
-        .symbol_map = vector_new(sizeof(SymbolPair)),
+        .symbol_map = vector_new(sizeof(Symbol *)),
         .const_map = vector_new(sizeof(ConstPair)),
-        .functions = vector_new(sizeof(FunDeclStmt)),
-        .fun_scopes = vector_new(sizeof(FunScopePair)),
         .arena = arena_new(),
     };
 
@@ -35,92 +38,89 @@ void symbol_map_free(SymbolMap *map) {
     scope_free(map->scope);
     vector_free(&map->symbol_map);
     vector_free(&map->const_map);
-    vector_free(&map->functions);
-    vector_free(&map->fun_scopes);
     arena_drop(&map->arena);
 }
 
-bool symbol_define_symbol(SymbolMap *map, StringSlice str, bool is_builtin) {
-    if (symbol_get_map_symbol_in_scope(map, str, is_builtin)) return false;
-
-    char *mangled = arena_alloc(&map->arena, sizeof(char) * 4);
-    next_var_sym(map, mangled);
+static Symbol *symbol_define_symbol(SymbolMap *map, StringSlice str, SymbolKind kind, bool is_builtin) {
+    if (symbol_get_symbol_in_current_scope(map, str, is_builtin)) return nullptr;
     
-    SymbolPair pair = {
+    Symbol sym = {
         .sym_name = str,
-        .mangled = mangled,
-        .type = SYMBOL_VAR,
+        .kind = kind,
         .is_builtin = is_builtin,
     };
+    Symbol *sym_ptr = arena_alloc_type(&map->arena, sizeof(Symbol), &sym);
 
-    vector_push(&map->symbol_map, &pair);
+
+    vector_push(&map->symbol_map, &sym_ptr);
 
     SymbolIndexPair sid = {
         .sym_name = str,
         .index = map->symbol_map.size - 1,
     };
+    SymbolIndexPair *sid_ptr = arena_alloc_type(&map->arena, sizeof(SymbolIndexPair), &sid);
+    vector_push(&map->scope->symbols, &sid_ptr);
 
-    vector_push(&map->scope->symbols, &sid);
+    return sym_ptr;
+}
+
+bool symbol_define_var(SymbolMap *map, VarDeclStmt *var, bool is_builtin) {
+    Symbol *sym = symbol_define_symbol(map, var->identifier->lexeme, SYMBOL_VAR, is_builtin);
+    if (sym == nullptr) {
+        return false;
+    }
+
+    sym->mangled = next_var_sym(map);
+    sym->var.stmt = var;
+    sym->var.type = get_type(map, var->type_identifier->line, var->type_identifier->lexeme);
 
     return true;
 }
 
 bool symbol_define_function(SymbolMap *map, FunDeclStmt *fun, bool is_builtin) {
-    if (symbol_exists(map, fun->identifier->lexeme, is_builtin)) {
+    Symbol *sym = symbol_define_symbol(map, fun->identifier->lexeme, SYMBOL_FUN, is_builtin);
+    if (sym == nullptr) {
         return false;
     }
-
-    fun->is_builtin = is_builtin;
-
-    char *mangled = arena_alloc(&map->arena, sizeof(char) * 4);
-    next_fun_label_sym(map, mangled);
     
-    SymbolPair pair = {
-        .sym_name = fun->identifier->lexeme,
-        .mangled = mangled,
-        .type = SYMBOL_FUN,
-        .is_builtin = is_builtin,
-    };
-    vector_push(&map->symbol_map, &pair);
-
-    SymbolIndexPair sid = {
-        .sym_name = fun->identifier->lexeme,
-        .index = map->symbol_map.size - 1,
-    };
-
-    vector_push(&map->scope->symbols, &sid);
-
+    Vector params = vector_new(sizeof(Symbol *));
+    sym->mangled = next_fun_label_sym(map);
+    sym->fun.stmt = fun;
+    sym->fun.return_sym = nullptr;
+    
     symbol_push_scope(map);
     for (size_t i = 0; i < fun->parameters.size; i++) {
-        FunParameter *param = vector_at(&fun->parameters, i);
-        symbol_define_symbol(map, param->identifier->lexeme, false);
-        param->mangled = symbol_get_map_symbol(map, param->identifier->lexeme, false);
-    }
-    if (fun->output != nullptr) {
-        FunParameter *param = fun->output;
-        symbol_define_symbol(map, param->identifier->lexeme, false);
-        param->mangled = symbol_get_map_symbol(map, param->identifier->lexeme, false);
-    }
-    FunScopePair fsp = {
-        .fun = fun,
-        .scope = map->scope,
-    };
-    map->scope = map->scope->parent;
+        VarDeclStmt *param = vector_at(&fun->parameters, i);
+        symbol_define_var(map, param, false);
 
-    vector_push(&map->functions, fun);
-    vector_push(&map->fun_scopes, &fsp);
+        Symbol *param_sym = symbol_get_symbol(map, param->identifier->lexeme, false);
+        vector_push(&params, &param_sym);
+    }
+    sym->fun.params = params;
+
+    if (fun->output != nullptr) {
+        VarDeclStmt *output = fun->output;
+        symbol_define_var(map, output, false);
+        sym->fun.return_sym = symbol_get_symbol(map, output->identifier->lexeme, false);
+    }
+    
+    map->fun_count++;
     return true;
 }
 
 bool symbol_exists(SymbolMap *map, StringSlice str, bool is_builtin) {
-    return symbol_get_map_symbol(map, str, is_builtin) != nullptr;
+    return symbol_get_symbol(map, str, is_builtin) != nullptr;
 }
 
-static SymbolPair *get_symbol_in_scope(SymbolMap *map, StringSlice str, Scope *scope, bool is_builtin) {
+bool symbol_exists_in_current_scope(SymbolMap *map, StringSlice str, bool is_builtin) {
+    return symbol_get_symbol_in_current_scope(map, str, is_builtin) != nullptr;
+}
+
+Symbol *symbol_get_symbol_in_scope(SymbolMap *map, StringSlice str, Scope *scope, bool is_builtin) {
     for (size_t i = 0; i < scope->symbols.size; i++) {
-        SymbolIndexPair *vid = vector_at(&scope->symbols, i);
+        SymbolIndexPair *vid = *((SymbolIndexPair **) vector_at(&scope->symbols, i));
         StringSlice *name = &vid->sym_name;
-        SymbolPair *sym = vector_at(&map->symbol_map, vid->index);
+        Symbol *sym = *((Symbol **) vector_at(&map->symbol_map, vid->index));
 
         if (sym->is_builtin == is_builtin && str.len == name->len && memcmp(str.start, name->start, str.len) == 0) {
             return sym;
@@ -129,46 +129,21 @@ static SymbolPair *get_symbol_in_scope(SymbolMap *map, StringSlice str, Scope *s
 
     return nullptr;
 }
-static SymbolPair *get_symbol(SymbolMap *map, StringSlice str, bool is_builtin) {
+
+Symbol *symbol_get_symbol_in_current_scope(SymbolMap *map, StringSlice str, bool is_builtin) {
+    return symbol_get_symbol_in_scope(map, str, map->scope, is_builtin);
+}
+Symbol *symbol_get_symbol(SymbolMap *map, StringSlice str, bool is_builtin) {
     Scope *scope = map->scope;
 
     while (scope != nullptr) {
-        SymbolPair *sym = get_symbol_in_scope(map, str, scope, is_builtin);
+        Symbol *sym = symbol_get_symbol_in_scope(map, str, scope, is_builtin);
         if (sym != nullptr) {
             return sym;
         }
         scope = scope->parent;
     }
 
-    return nullptr;
-}
-
-const char *symbol_get_map_symbol_in_scope(SymbolMap *map, StringSlice str, bool is_builtin) {
-    Scope *scope = map->scope;
-    SymbolPair *sym = get_symbol_in_scope(map, str, scope, is_builtin);
-    if (sym == nullptr) {
-        return nullptr;
-    }
-    return sym->mangled;
-}
-
-const char *symbol_get_map_symbol(SymbolMap *map, StringSlice str, bool is_builtin) {
-    SymbolPair *sym = get_symbol(map, str, is_builtin);
-    if (sym == nullptr) {
-        return nullptr;
-    }
-    return sym->mangled;
-}
-
-FunDeclStmt *symbol_get_function(SymbolMap *map, StringSlice str, bool is_builtin) {
-    for (size_t i = 0; i < map->functions.size; i++) {
-        FunDeclStmt *fun = vector_at(&map->functions, i);
-        StringSlice *name = &fun->identifier->lexeme;
-
-        if (fun->is_builtin == is_builtin && str.len == name->len && memcmp(str.start, name->start, str.len) == 0) {
-            return fun;
-        }
-    }
     return nullptr;
 }
 
@@ -181,8 +156,7 @@ const char *symbol_get_map_const(SymbolMap *map, int num) {
         }
     }
 
-    char *mangled = arena_alloc(&map->arena, sizeof(char) * 4);
-    next_const_sym(map, mangled);
+    const char *mangled = next_const_sym(map);
 
     char *value_str = arena_alloc(&map->arena, 16);
     snprintf(value_str, 16, "%d", num);
@@ -211,48 +185,40 @@ void symbol_pop_scope(SymbolMap *map) {
     scope_free(scope);
 }
 
-void restore_fun_scope(SymbolMap *map, FunDeclStmt *fun) {
-    StringSlice str = fun->identifier->lexeme;
-    Scope *scope;
-
-    for (size_t i = 0; i < map->fun_scopes.size; i++) {
-        FunScopePair *fsp = vector_at(&map->fun_scopes, i);
-        StringSlice *name = &fsp->fun->identifier->lexeme;
-
-        if (str.len == name->len && memcmp(str.start, name->start, str.len) == 0) {
-            scope = fsp->scope;
-        }
-    }
-
-    scope->parent = map->scope;
-    map->scope = scope;
-}
-
-static void next_var_sym(SymbolMap *map, char out[4]) {
+static const char *next_var_sym(SymbolMap *map) {
     int size = map->symbol_map.size;
+    char out[4];
 
     out[0] = 'w' + (size / (36 * 36));
     out[1] = get_base36_char(size / 36);
     out[2] = get_base36_char(size % 36);
     out[3] = '\0';
+
+    return arena_alloc_type(&map->arena, sizeof(out), out);
 }
 
-static void next_const_sym(SymbolMap *map, char out[4]) {
+static const char *next_const_sym(SymbolMap *map) {
     int size = map->const_map.size;
+    char out[4];
 
     out[0] = 'a' + (size / (36 * 36));
     out[1] = get_base36_char(size / 36);
     out[2] = get_base36_char(size % 36);
     out[3] = '\0';
+
+    return arena_alloc_type(&map->arena, sizeof(out), out);
 }
 
-static void next_fun_label_sym(SymbolMap *map, char out[4]) {
-    int size = map->functions.size;
+static const char *next_fun_label_sym(SymbolMap *map) {
+    int size = map->fun_count;
+    char out[4];
     
     out[0] = 'e' + (size / (36 * 36));
     out[1] = get_base36_char(size / 36);
     out[2] = get_base36_char(size % 36);
     out[3] = '\0';
+
+    return arena_alloc_type(&map->arena, sizeof(out), out);
 }
 
 static char get_base36_char(unsigned int i) {
@@ -264,11 +230,50 @@ static char get_base36_char(unsigned int i) {
 static Scope *scope_new(SymbolMap *map, Scope *parent) {
     Scope *scope = arena_alloc(&map->arena, sizeof(Scope));
     scope->parent = parent;
-    scope->symbols = vector_new(sizeof(SymbolIndexPair));
+    scope->symbols = vector_new(sizeof(SymbolIndexPair *));
 
     return scope;
 }
 
 static void scope_free(Scope *scope) {
     vector_free(&scope->symbols);
+}
+
+static ManoType get_type(SymbolMap *map, int line, StringSlice name) {
+    if (comp_str_slice(name, "i16")) {
+        return (ManoType) {
+            .kind = TYPE_PRIMITVE,
+            .primitive = PRIMITIVE_I16,
+        };
+    } else if (comp_str_slice(name, "u16")) {
+        return (ManoType) {
+            .kind = TYPE_PRIMITVE,
+            .primitive = PRIMITIVE_U16,
+        };
+    } else if (comp_str_slice(name, "bool")) {
+        return (ManoType) {
+            .kind = TYPE_PRIMITVE,
+            .primitive = PRIMITIVE_BOOL,
+        };
+    } else {
+        error(map, line, "unknown type %.*s", name.len, name.start);
+        return INVALID_TYPE;
+    }
+}
+
+static bool comp_str_slice(StringSlice slice, const char *str) {
+    return strlen(str) == slice.len && memcmp(slice.start, str, slice.len) == 0;
+}
+
+static void error(SymbolMap *map, int line, const char *msg, ...) {
+    map->had_error = true;
+
+    va_list args;
+    va_start(args, msg);
+
+    fprintf(stderr, "ERROR at [line %d]: ", line);
+    vfprintf(stderr, msg, args);
+    fprintf(stderr, "\n");
+
+    va_end(args);
 }

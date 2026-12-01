@@ -16,14 +16,29 @@ typedef struct Scope {
 typedef enum {
     SYMBOL_VAR,
     SYMBOL_FUN,
-} SymbolType;
+} SymbolKind;
 
 typedef struct {
+    VarDeclStmt *stmt;
+    ManoType type;
+} SymbolVar;
+
+typedef struct {
+    FunDeclStmt *stmt;
+    Vector params;
+    Symbol *return_sym;
+} SymbolFun;
+
+struct Symbol {
     StringSlice sym_name;
-    char *mangled;
-    SymbolType type;
+    const char *mangled;
+    SymbolKind kind;
     bool is_builtin;
-} SymbolPair;
+    union {
+        SymbolVar var;
+        SymbolFun fun;
+    };
+};
 
 typedef struct {
     StringSlice sym_name;
@@ -33,7 +48,7 @@ typedef struct {
 typedef struct {
     int value;
     char *value_str;
-    char *mangled;
+    const char *mangled;
 } ConstPair;
 
 typedef struct {
@@ -45,22 +60,22 @@ typedef struct {
     Scope *scope;
     Vector symbol_map;
     Vector const_map;
-    Vector functions;
-    Vector fun_scopes;
     Arena arena;
+    int fun_count;
+    bool had_error;
 } SymbolMap;
 
 SymbolMap symbol_map_new();
 void symbol_map_free(SymbolMap* map);
 
-bool symbol_define_symbol(SymbolMap *map, StringSlice str, bool is_builtin);
+bool symbol_define_var(SymbolMap *map, VarDeclStmt *var, bool is_builtin);
 bool symbol_define_function(SymbolMap *map, FunDeclStmt *fun, bool is_builtin);
 bool symbol_exists(SymbolMap *map, StringSlice str, bool is_builtin);
-const char *symbol_get_map_symbol_in_scope(SymbolMap *map, StringSlice str, bool is_builtin);
-const char *symbol_get_map_symbol(SymbolMap *map, StringSlice str, bool is_builtin);
+bool symbol_exists_in_current_scope(SymbolMap *map, StringSlice str, bool is_builtin);
+Symbol *symbol_get_symbol_in_current_scope(SymbolMap *map, StringSlice str, bool is_builtin);
+Symbol *symbol_get_symbol_in_scope(SymbolMap *map, StringSlice str, Scope *scope, bool is_builtin);
+Symbol *symbol_get_symbol(SymbolMap *map, StringSlice str, bool is_builtin);
 const char *symbol_get_map_const(SymbolMap *map, int num);
-FunDeclStmt *symbol_get_function(SymbolMap *map, StringSlice str, bool is_builtin);
 
 void symbol_push_scope(SymbolMap *map);
 void symbol_pop_scope(SymbolMap *map);
-void restore_fun_scope(SymbolMap *map, FunDeclStmt *fun);

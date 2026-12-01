@@ -49,14 +49,13 @@ static const char *get_next_label(CodegenState *state);
 static const char *get_next_label_immediate(CodegenState *state);
 
 static char get_base36_char(unsigned int i);
-static bool is_alphanumeric(char c);
 static const char *debug_message(CodegenState *state, const char *format, ...);
 
-CodegenState codegen_new(Program *program) {
+CodegenState codegen_new(Program *program, SymbolMap *symbols) {
     return (CodegenState) {
         .program = program,
         .instructions = vector_new(sizeof(ManoInst)),
-        .symbols = symbol_map_new(),
+        .symbols = symbols,
         .temporaries = vector_new_with_capacity(sizeof(char) * 4, 32),
         .arena = arena_new(),
     };
@@ -65,8 +64,6 @@ CodegenState codegen_new(Program *program) {
 void codegen_free(CodegenState *state) {
     vector_free(&state->instructions);  
     vector_free(&state->temporaries);
-    
-    symbol_map_free(&state->symbols);
     arena_drop(&state->arena);
 } 
 
@@ -127,13 +124,12 @@ static void emit_stmt_inst(CodegenState *state, Stmt *stmt) {
 }
 
 static void emit_var_decl_inst(CodegenState *state, VarDeclStmt *stmt) {
-    // TODO: Add check for if var is predefined
-    symbol_define_symbol(&state->symbols, stmt->identifier->lexeme, state->is_builtin);
     if (stmt->initializer != nullptr) {
         emit_expr_inst(state, stmt->initializer);
+        Symbol *sym = stmt->sym;
         emit(state, (ManoInst) {
             .type = INST_MEM_STA,
-            .argument = symbol_get_map_symbol(&state->symbols, stmt->identifier->lexeme, state->is_builtin),
+            .argument = sym->mangled,
             .comment = debug_message(state, "expr -> %.*s", stmt->identifier->lexeme.len, stmt->identifier->lexeme.start),
         });
     }
@@ -141,7 +137,7 @@ static void emit_var_decl_inst(CodegenState *state, VarDeclStmt *stmt) {
 
 static void emit_fun_decl_inst(CodegenState *state, FunDeclStmt *stmt) {
     // TODO: Check if symbol is available
-    symbol_define_function(&state->symbols, stmt, state->is_builtin);
+    // symbol_define_function(&state->symbols, stmt, state->is_builtin);
 }
 
 static void emit_block_inst(CodegenState *state, BlockStmt *stmt) {
@@ -211,52 +207,10 @@ static void emit_while_inst(CodegenState *state, WhileStmt *stmt) {
 }
 
 static void emit_asm_inst(CodegenState *state, AsmStmt *stmt) {
-    StringSlice asm = stmt->asm->lexeme;
-    const char *end = asm.start + asm.len;
-    Vector sb = vector_new_with_capacity(sizeof(char), asm.len);
-
-    // TODO: Verify the variable actually exists
-    const char *c = asm.start;
-    while (c < end && (*c == ' ' || *c == '\t' || *c == '\r' || *c == '\n')) c++;
-
-    while (c < end) {
-        
-        if (*c == '$') {
-            const char *begin = ++c;
-
-            while (c < end && is_alphanumeric(*c)) c++;
-
-            const char *substitute = symbol_get_map_symbol(&state->symbols, (StringSlice) {
-                .start = begin,
-                .len = c - begin,
-            }, false);
-
-            for (int i = 0; i < 3; i++) {
-                vector_push(&sb, &substitute[i]);
-            }
-        } else if (*c == '\n') {
-            vector_push(&sb, c);
-            c++;
-            while (c < end && (*c == ' ' || *c == '\t' || *c == '\r' || *c == '\n')) c++;
-        } else {
-            vector_push(&sb, c);
-            c++;
-        }
-    }
-    char _;
-    if (*((char *) vector_at(&sb, sb.size - 1)) == '\n') vector_pop(&sb, &_);
-
-    char *str = arena_alloc(&state->arena, sb.size + 1);
-    for (size_t i = 0; i < sb.size; i++) {
-        str[i] = *((char *) vector_at(&sb, i));
-    }
-    str[sb.size] = '\0';
-
     emit(state, (ManoInst) {
         .type = INST_ASM,
-        .argument = str,
+        .argument = stmt->substituted,
     });
-    vector_free(&sb);
 }
 
 static void emit_expr_inst(CodegenState *state, Expr *expr) {
@@ -290,7 +244,8 @@ static void emit_assignment_expr(CodegenState *state, AssignmentExpr *expr) {
     emit_expr_inst(state, expr->value);
     emit(state, (ManoInst) {
         .type = INST_MEM_STA,
-        .argument = symbol_get_map_symbol(&state->symbols, expr->id->lexeme, expr->builtin),
+        // .argument = symbol_get_map_symbol(&state->symbols, expr->id->lexeme, expr->builtin),
+        .argument = expr->sym->mangled,
         .comment = debug_message(state, "%.*s = AC", expr->id->lexeme.len, expr->id->lexeme.start),
     });
 }
@@ -491,7 +446,8 @@ static void emit_unary_expr(CodegenState *state, UnaryExpr *expr) {
 }
 
 static void emit_identifier_expr(CodegenState *state, IdentifierExpr *expr) {
-    const char *label = symbol_get_map_symbol(&state->symbols, expr->id->lexeme, expr->builtin);
+    // const char *label = symbol_get_map_symbol(&state->symbols, expr->id->lexeme, expr->builtin);
+    const char *label = expr->sym->mangled;
     emit(state, (ManoInst) {
         .type = INST_MEM_LDA,
         .argument = label,
@@ -500,7 +456,7 @@ static void emit_identifier_expr(CodegenState *state, IdentifierExpr *expr) {
 }
 
 static void emit_literal_expr(CodegenState *state, LiteralExpr *expr) {
-    const char *label = symbol_get_map_const(&state->symbols, expr->num);
+    const char *label = symbol_get_map_const(state->symbols, expr->num);
     emit(state, (ManoInst) {
         .type = INST_MEM_LDA,
         .argument = label,
@@ -508,9 +464,8 @@ static void emit_literal_expr(CodegenState *state, LiteralExpr *expr) {
 }
 
 static void emit_call_expr(CodegenState *state, CallExpr *expr) {
-    // TODO: Verify the function actually exists and parameter count
-    FunDeclStmt *fun = symbol_get_function(&state->symbols, expr->callee->lexeme, expr->builtin);
-    assert(expr->arguments.size == fun->parameters.size);
+    Symbol *sym = expr->sym;
+    SymbolFun *sym_fun = &sym->fun;
 
     for (size_t i = 0; i < expr->arguments.size; i++) {
         Expr *arg = vector_at(&expr->arguments, i);
@@ -522,8 +477,8 @@ static void emit_call_expr(CodegenState *state, CallExpr *expr) {
         });
     }
 
-    for (size_t i = fun->parameters.size; i > 0; i--) {
-        FunParameter *param = vector_at(&fun->parameters, i - 1);
+    for (size_t i = sym_fun->params.size; i > 0; i--) {
+        Symbol *param_sym = *((Symbol **) vector_at(&sym_fun->params, i - 1));
 
         emit(state, (ManoInst) {
             .type = INST_MEM_LDA,
@@ -531,14 +486,14 @@ static void emit_call_expr(CodegenState *state, CallExpr *expr) {
         });
         emit(state, (ManoInst) {
             .type = INST_MEM_STA,
-            .argument = param->mangled,
-            .comment = debug_message(state, "arg %.*s", param->identifier->lexeme.len, param->identifier->lexeme.start),
+            .argument = param_sym->mangled,
+            .comment = debug_message(state, "arg %.*s", param_sym->sym_name.len, param_sym->sym_name.start),
         });
     }
 
     emit(state, (ManoInst) {
         .type = INST_MEM_BSA,
-        .argument = symbol_get_map_symbol(&state->symbols, fun->identifier->lexeme, expr->builtin),
+        .argument = sym->mangled,
         .comment = debug_message(state, "call %.*s", expr->callee->lexeme.len, expr->callee->lexeme.start),
     });
 }
@@ -550,23 +505,23 @@ static void emit_data_section(CodegenState *state) {
 }
 
 static void emit_var_data_section(CodegenState *state) {
-    for (size_t i = 0; i < state->symbols.symbol_map.size; i++) {
-        SymbolPair *pair = vector_at(&state->symbols.symbol_map, i);
-        if (pair->type != SYMBOL_VAR) continue;
+    for (size_t i = 0; i < state->symbols->symbol_map.size; i++) {
+        Symbol *sym = *((Symbol **) vector_at(&state->symbols->symbol_map, i));
+        if (sym->kind != SYMBOL_VAR) continue;
 
         emit(state, (ManoInst) {
             .type = INST_PSI_DEC,
-            .label = pair->mangled,
+            .label = sym->mangled,
             .argument = "0",
-            .comment = debug_message(state, "var %.*s", pair->sym_name.len, pair->sym_name.start),
+            .comment = debug_message(state, "var %.*s", sym->sym_name.len, sym->sym_name.start),
         });
     }
 }
 
 
 static void emit_const_data_section(CodegenState *state) {
-    for (size_t i = 0; i < state->symbols.const_map.size; i++) {
-        ConstPair *pair = vector_at(&state->symbols.const_map, i);
+    for (size_t i = 0; i < state->symbols->const_map.size; i++) {
+        ConstPair *pair = vector_at(&state->symbols->const_map, i);
 
         emit(state, (ManoInst) {
             .type = INST_PSI_DEC,
@@ -591,31 +546,33 @@ static void emit_temp_data_section(CodegenState *state) {
 }
 
 static void emit_function_section(CodegenState *state) {
-    for (size_t i = 0; i < state->symbols.functions.size; i++) {
-        FunDeclStmt *fun = vector_at(&state->symbols.functions, i);
-        const char *label = symbol_get_map_symbol(&state->symbols, fun->identifier->lexeme, fun->is_builtin);
-        restore_fun_scope(&state->symbols, fun);
+    for (size_t i = 0; i < state->symbols->symbol_map.size; i++) {
+        Symbol *sym = *((Symbol **) vector_at(&state->symbols->symbol_map, i));
+        if (sym->kind != SYMBOL_FUN) continue;
+        SymbolFun *fun_sym = &sym->fun;
+
+        FunDeclStmt *stmt = fun_sym->stmt;
+        const char *label = sym->mangled;
 
         emit(state, (ManoInst) {
             .type = INST_PSI_HEX,
             .label = label,
             .argument = "0",
-            .comment = debug_message(state, "fun %s%.*s", fun->is_builtin ? "@" : "", fun->identifier->lexeme.len, fun->identifier->lexeme.start),
+            .comment = debug_message(state, "fun %s%.*s", sym->is_builtin ? "@" : "", stmt->identifier->lexeme.len, stmt->identifier->lexeme.start),
         });
-        emit_block_inst(state, fun->body);
-        if (fun->output != nullptr) {
+        emit_block_inst(state, stmt->body);
+        if (stmt->output != nullptr) {
             emit(state, (ManoInst) {
                 .type = INST_MEM_LDA,
-                .argument = fun->output->mangled,
+                .argument = fun_sym->return_sym->mangled,
             });
         }
         emit(state, (ManoInst) {
             .type = INST_MEM_BUN,
             .argument = label,
             .indirect = true,
-            .comment = debug_message(state, "return %.*s", fun->identifier->lexeme.len, fun->identifier->lexeme.start),
+            .comment = debug_message(state, "return %.*s", stmt->identifier->lexeme.len, stmt->identifier->lexeme.start),
         });
-        symbol_pop_scope(&state->symbols);
     }
 }
 
@@ -677,10 +634,6 @@ static char get_base36_char(unsigned int i) {
     static const char alphanum[] = "0123456789abcdefghijklmnopqrstuvwxyz";
     
     return alphanum[i % 36];
-}
-
-static bool is_alphanumeric(char c) {
-    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || (c >= '0' && c <= '9');
 }
 
 static const char *debug_message(CodegenState *state, const char *format, ...) {

@@ -147,3 +147,23 @@ typedef struct {
     const char *argument;
     const char *comment;
 } ManoInst;
+
+typedef enum {
+    TYPE_VOID,
+    TYPE_PRIMITVE,
+    TYPE_INVALID,
+} ManoTypeKind;
+
+typedef enum {
+    PRIMITIVE_I16, PRIMITIVE_U16, PRIMITIVE_BOOL,
+} PrimitiveType;
+
+typedef struct {
+    ManoTypeKind kind;
+    union {
+        PrimitiveType primitive;
+    };
+} ManoType;
+
+static const ManoType VOID_TYPE = { .kind = TYPE_VOID };
+static const ManoType INVALID_TYPE = { .kind = TYPE_INVALID };

@@ -30,7 +30,7 @@ const char *enable_intrinsic(CodegenState *state, Intrinsic intr) {
 }
 
 static void emit_cmp_ls(CodegenState *state, const char *label) {
-    const char *true_c = symbol_get_map_const(&state->symbols, 1);
+    const char *true_c = symbol_get_map_const(state->symbols, 1);
     const char *false_lab = get_next_label(state);
 
     emit(state, (ManoInst) {
@@ -67,7 +67,7 @@ static void emit_cmp_ls(CodegenState *state, const char *label) {
 }
 
 static void emit_cmp_gr(CodegenState *state, const char *label) {
-    const char *true_c = symbol_get_map_const(&state->symbols, 1);
+    const char *true_c = symbol_get_map_const(state->symbols, 1);
 
     const char *false_lab = get_next_label(state);
 
@@ -105,7 +105,7 @@ static void emit_cmp_gr(CodegenState *state, const char *label) {
 }
 
 static void emit_cmp_lseq(CodegenState *state, const char *label) {
-    const char *true_c = symbol_get_map_const(&state->symbols, 1);
+    const char *true_c = symbol_get_map_const(state->symbols, 1);
 
     const char *true_lab = get_next_label(state);
 
@@ -143,7 +143,7 @@ static void emit_cmp_lseq(CodegenState *state, const char *label) {
 }
 
 static void emit_cmp_greq(CodegenState *state, const char *label) {
-    const char *true_c = symbol_get_map_const(&state->symbols, 1);
+    const char *true_c = symbol_get_map_const(state->symbols, 1);
 
     const char *true_lab = get_next_label(state);
 
@@ -181,7 +181,7 @@ static void emit_cmp_greq(CodegenState *state, const char *label) {
 }
 
 static void emit_cmp_eq(CodegenState *state, const char *label) {
-    const char *true_c = symbol_get_map_const(&state->symbols, 1);
+    const char *true_c = symbol_get_map_const(state->symbols, 1);
 
     const char *false_lab = get_next_label(state);
 
@@ -219,7 +219,7 @@ static void emit_cmp_eq(CodegenState *state, const char *label) {
 }
 
 static void emit_cmp_neq(CodegenState *state, const char *label) {
-    const char *true_c = symbol_get_map_const(&state->symbols, 1);
+    const char *true_c = symbol_get_map_const(state->symbols, 1);
 
     const char *true_lab = get_next_label(state);
 
@@ -537,7 +537,7 @@ static void emit_bit_or(CodegenState *state, const char *label) {
 }
 
 static void emit_arth_mul(CodegenState *state, const char *label) {
-    const char *count_c = symbol_get_map_const(&state->symbols, -16);
+    const char *count_c = symbol_get_map_const(state->symbols, -16);
     const char *arg = get_intrinsic_arg(state, INT_ARTH_MUL);
     const char *prod_l = get_next_label(state);
     const char *mult_l = get_next_label(state);
@@ -663,7 +663,7 @@ static void emit_arth_mul(CodegenState *state, const char *label) {
 
 static void emit_arth_div(CodegenState *state, const char *label) {
     const char *arg = get_intrinsic_arg(state, INT_ARTH_DIV);
-    const char *count_c = symbol_get_map_const(&state->symbols, -16);
+    const char *count_c = symbol_get_map_const(state->symbols, -16);
     const char *rem_l = get_next_label(state);
     const char *div_l = get_next_label(state);
     const char *count_l = get_next_label(state);
