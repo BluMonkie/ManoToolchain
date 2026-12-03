@@ -57,9 +57,15 @@ typedef struct {
 } FunScopePair;
 
 typedef struct {
+    const char *label;
+    const char *address;
+} AddressEntry;
+
+typedef struct {
     Scope *scope;
     Vector symbol_map;
     Vector const_map;
+    Vector address_map;
     Arena arena;
     int fun_count;
     bool had_error;
@@ -76,6 +82,7 @@ Symbol *symbol_get_symbol_in_current_scope(SymbolMap *map, StringSlice str, bool
 Symbol *symbol_get_symbol_in_scope(SymbolMap *map, StringSlice str, Scope *scope, bool is_builtin);
 Symbol *symbol_get_symbol(SymbolMap *map, StringSlice str, bool is_builtin);
 const char *symbol_get_map_const(SymbolMap *map, int num);
+const char *symbol_get_map_address(SymbolMap *state, const char *lvalue);
 
 void symbol_push_scope(SymbolMap *map);
 void symbol_pop_scope(SymbolMap *map);

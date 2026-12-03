@@ -18,6 +18,10 @@ static Stmt parse_block(ParserState *state);
 static Stmt parse_if_stmt(ParserState *state);
 static Stmt parse_while_stmt(ParserState *state);
 
+static TypeAst parse_type(ParserState *state);
+static TypeAst parse_pointer_type(ParserState *state);
+static TypeAst parse_identifier_type(ParserState *state);
+
 static Expr parse_expr(ParserState *state);
 static Expr parse_assignment(ParserState *state);
 static Expr parse_comparison(ParserState *state);
@@ -26,8 +30,8 @@ static Expr parse_shift_expr(ParserState *state);
 static Expr parse_term(ParserState *state);
 static Expr parse_factor(ParserState *state);
 static Expr parse_unary(ParserState *state);
+static Expr parse_postfix(ParserState *state);
 static Expr parse_primary(ParserState *state);
-static Expr parse_identifier_or_call(ParserState *state, bool is_builtin);
 
 static Token *advance(ParserState *state);
 static Token *peek(ParserState *state);
@@ -95,8 +99,10 @@ static Stmt parse_vardecl(ParserState *state) {
     Token *var_tok = previous(state);
 
     Token *id = consume(state, TOKEN_IDENTIFIER);
+    
     consume(state, TOKEN_COLON);
-    Token *type = consume(state, TOKEN_IDENTIFIER);
+    TypeAst type = parse_type(state);
+    TypeAst *type_ptr = arena_alloc_type(&state->arena, sizeof(type), &type);
 
     Expr *init = nullptr;
     if (match(state, TOKEN_EQUAL)) {
@@ -110,10 +116,11 @@ static Stmt parse_vardecl(ParserState *state) {
         .lexeme = {
             .start = var_tok->lexeme.start,
             .len = previous(state)->lexeme.start - var_tok->lexeme.start + previous(state)->lexeme.len,
+            .line = var_tok->lexeme.line,
         },
         .var_decl = {
             .identifier = id,
-            .type_identifier = type,
+            .type = type_ptr,
             .initializer = init,
         }
     };
@@ -131,27 +138,32 @@ static Stmt parse_fundecl(ParserState *state) {
     consume(state, TOKEN_LEFT_PAREN);
     while (!is_at_end(state) && !match(state, TOKEN_RIGHT_PAREN)) {
         Token *id = consume(state, TOKEN_IDENTIFIER);
+
         consume(state, TOKEN_COLON);
-        Token *type = consume(state, TOKEN_IDENTIFIER);
+        TypeAst type = parse_type(state);
+        TypeAst *type_ptr = arena_alloc_type(&state->arena, sizeof(type), &type);
+
         if (peek(state)->type != TOKEN_RIGHT_PAREN) {
             consume(state, TOKEN_COMMA);
         }
         
         VarDeclStmt param = {
             .identifier = id,
-            .type_identifier = type,
+            .type = type_ptr,
         };
         vector_push(&stmt.parameters, &param);
     }
 
     if (match(state, TOKEN_ARROW)) {
         Token *id = consume(state, TOKEN_IDENTIFIER);
+
         consume(state, TOKEN_COLON);
-        Token *type = consume(state, TOKEN_IDENTIFIER);
+        TypeAst type = parse_type(state);
+        TypeAst *type_ptr = arena_alloc_type(&state->arena, sizeof(type), &type);
 
         VarDeclStmt return_type = {
             .identifier = id,
-            .type_identifier = type,
+            .type = type_ptr,
         };
         stmt.output = arena_alloc_type(&state->arena, sizeof(return_type), &return_type);
     }
@@ -161,6 +173,7 @@ static Stmt parse_fundecl(ParserState *state) {
     StringSlice lexeme = {
         .start = fun_tok->lexeme.start,
         .len = previous(state)->lexeme.start - fun_tok->lexeme.start + previous(state)->lexeme.len,
+        .line = fun_tok->lexeme.line,
     };
 
     Stmt body = parse_block(state);
@@ -226,6 +239,7 @@ static Stmt parse_block(ParserState *state) {
         .lexeme = {
             .start = prev->lexeme.start,
             .len = previous(state)->lexeme.start - prev->lexeme.start + previous(state)->lexeme.len,
+            .line = prev->lexeme.line,
         },
         .block = {
             .stmts = stmts,
@@ -241,6 +255,7 @@ static Stmt parse_if_stmt(ParserState *state) {
     StringSlice lexeme = {
         .start = if_tok->lexeme.start,
         .len = previous(state)->lexeme.start - if_tok->lexeme.start + previous(state)->lexeme.len,
+        .line = if_tok->lexeme.line,
     };
 
     consume(state, TOKEN_LEFT_BRACE);
@@ -278,6 +293,7 @@ static Stmt parse_while_stmt(ParserState *state) {
     StringSlice lexeme = {
         .start = while_tok->lexeme.start,
         .len = previous(state)->lexeme.start - while_tok->lexeme.start + previous(state)->lexeme.len,
+        .line = while_tok->lexeme.line,
     };
 
     consume(state, TOKEN_LEFT_BRACE);
@@ -293,46 +309,99 @@ static Stmt parse_while_stmt(ParserState *state) {
     };
 }
 
+static TypeAst parse_type(ParserState *state) {
+    TypeAst type = parse_pointer_type(state);
+    return type;
+}
+
+static TypeAst parse_pointer_type(ParserState *state) {
+    TypeAst type = parse_identifier_type(state);
+
+    while (match(state, TOKEN_STAR)) {
+        type = (TypeAst) {
+            .kind = TYPEAST_POINTER,
+            .pointer = {
+                .ptr = arena_alloc_type(&state->arena, sizeof(type), &type),
+            },
+            .lexeme = {
+                .start = type.lexeme.start,
+                .len = type.lexeme.len + 1,
+            }
+        };
+    }
+
+    return type;
+}
+
+static TypeAst parse_identifier_type(ParserState *state) {
+    Token *id = consume(state, TOKEN_IDENTIFIER);
+
+    return (TypeAst) {
+        .kind = TYPEAST_IDENTIFIER,
+        .identifier = {
+            .id = id
+        },
+        .lexeme = id->lexeme,
+    };
+}
+
 static Expr parse_expr(ParserState *state) {
     Expr expr = parse_assignment(state);
     return expr;
 }
 
 static Expr parse_assignment(ParserState *state) {
-    bool is_builtin_assign = check(state, TOKEN_AT) && 
-        peek_next(state) != nullptr && peek_next(state)->type == TOKEN_IDENTIFIER && 
-        peek_next_next(state) != nullptr && peek_next_next(state)->type == TOKEN_EQUAL;
+    Expr expr = parse_comparison(state);
 
-    bool is_normal_assign = check(state, TOKEN_IDENTIFIER) && 
-        peek_next(state) != nullptr && peek_next(state)->type == TOKEN_EQUAL;
+    if (match(state, TOKEN_EQUAL)) {
+        Expr assgn = parse_assignment(state);
 
-    if (is_builtin_assign || is_normal_assign) {
-        Token *tok = peek(state);
-        if (is_builtin_assign) {
-            advance(state);
-        }
-
-        Token *id = peek(state);
-
-        advance(state);
-        advance(state);
-
-        Expr expr = parse_assignment(state);
-        return (Expr) {
+        expr = (Expr) {
             .type = EXPR_ASSIGNMENT,
-            .lexeme = {
-                .start = tok->lexeme.start,
-                .len = previous(state)->lexeme.start - tok->lexeme.start + previous(state)->lexeme.len,
-            },
             .assignment = {
-                .id = id,
-                .value = arena_alloc_type(&state->arena, sizeof(expr), &expr),
-                .builtin = is_builtin_assign,
+                .lhs = arena_alloc_type(&state->arena, sizeof(expr), &expr),
+                .value = arena_alloc_type(&state->arena, sizeof(expr), &assgn),
             }
         };
     }
 
-    return parse_comparison(state);
+    return expr;
+
+    // bool is_builtin_assign = check(state, TOKEN_AT) && 
+    //     peek_next(state) != nullptr && peek_next(state)->type == TOKEN_IDENTIFIER && 
+    //     peek_next_next(state) != nullptr && peek_next_next(state)->type == TOKEN_EQUAL;
+
+    // bool is_normal_assign = check(state, TOKEN_IDENTIFIER) && 
+    //     peek_next(state) != nullptr && peek_next(state)->type == TOKEN_EQUAL;
+
+    // if (is_builtin_assign || is_normal_assign) {
+    //     Token *tok = peek(state);
+    //     if (is_builtin_assign) {
+    //         advance(state);
+    //     }
+
+    //     Token *id = peek(state);
+
+    //     advance(state);
+    //     advance(state);
+
+    //     Expr expr = parse_assignment(state);
+    //     return (Expr) {
+    //         .type = EXPR_ASSIGNMENT,
+    //         .lexeme = {
+    //             .start = tok->lexeme.start,
+    //             .len = previous(state)->lexeme.start - tok->lexeme.start + previous(state)->lexeme.len,
+    //             .line = tok->lexeme.line,
+    //         },
+    //         .assignment = {
+    //             .id = id,
+    //             .value = arena_alloc_type(&state->arena, sizeof(expr), &expr),
+    //             .builtin = is_builtin_assign,
+    //         }
+    //     };
+    // }
+
+    // return parse_comparison(state);
 }
 
 static Expr parse_comparison(ParserState *state) {
@@ -348,6 +417,7 @@ static Expr parse_comparison(ParserState *state) {
             .lexeme = {
                 .start = expr.lexeme.start,
                 .len = previous(state)->lexeme.start - expr.lexeme.start + previous(state)->lexeme.len,
+                .line = expr.lexeme.line,
             },
             .binary = {
                 .left = arena_alloc_type(&state->arena, sizeof(expr), &expr),
@@ -373,6 +443,7 @@ static Expr parse_bitwise_expr(ParserState *state) {
             .lexeme = {
                 .start = expr.lexeme.start,
                 .len = previous(state)->lexeme.start - expr.lexeme.start + previous(state)->lexeme.len,
+                .line = expr.lexeme.line,
             },
             .binary = {
                 .left = arena_alloc_type(&state->arena, sizeof(expr), &expr),
@@ -398,6 +469,7 @@ static Expr parse_shift_expr(ParserState *state) {
             .lexeme = {
                 .start = expr.lexeme.start,
                 .len = previous(state)->lexeme.start - expr.lexeme.start + previous(state)->lexeme.len,
+                .line = expr.lexeme.line,
             },
             .binary = {
                 .left = arena_alloc_type(&state->arena, sizeof(expr), &expr),
@@ -423,6 +495,7 @@ static Expr parse_term(ParserState *state) {
             .lexeme = {
                 .start = expr.lexeme.start,
                 .len = previous(state)->lexeme.start - expr.lexeme.start + previous(state)->lexeme.len,
+                .line = expr.lexeme.line,
             },
             .binary = {
                 .left = arena_alloc_type(&state->arena, sizeof(expr), &expr),
@@ -448,6 +521,7 @@ static Expr parse_factor(ParserState *state) {
             .lexeme = {
                 .start = expr.lexeme.start,
                 .len = previous(state)->lexeme.start - expr.lexeme.start + previous(state)->lexeme.len,
+                .line = expr.lexeme.line,
             },
             .binary = {
                 .left = arena_alloc_type(&state->arena, sizeof(expr), &expr),
@@ -461,7 +535,7 @@ static Expr parse_factor(ParserState *state) {
 }
 
 static Expr parse_unary(ParserState *state) {
-    if (check(state, TOKEN_PLUS) || check(state, TOKEN_MINUS) || check(state, TOKEN_TILDE)) {
+    if (check(state, TOKEN_PLUS) || check(state, TOKEN_MINUS) || check(state, TOKEN_TILDE) || check(state, TOKEN_STAR) || check(state, TOKEN_AMP)) {
         Token *tok = advance(state);
 
         Expr expr = parse_unary(state);
@@ -471,6 +545,7 @@ static Expr parse_unary(ParserState *state) {
             .lexeme = {
                 .start = tok->lexeme.start,
                 .len = previous(state)->lexeme.start - tok->lexeme.start + previous(state)->lexeme.len,
+                .line = tok->lexeme.line,
             },
             .unary = {
                 .op = tok,
@@ -479,7 +554,39 @@ static Expr parse_unary(ParserState *state) {
         };
     }
 
-    return parse_primary(state);
+    return parse_postfix(state);
+}
+
+static Expr parse_postfix(ParserState *state) {
+    Expr prim = parse_primary(state);
+
+    while (match(state, TOKEN_LEFT_PAREN)) {
+        Vector arguments = vector_new(sizeof(Expr));
+
+        while (!is_at_end(state) && !match(state, TOKEN_RIGHT_PAREN)) {
+            Expr expr = parse_expr(state);
+            vector_push(&arguments, &expr);
+
+            if (peek(state)->type != TOKEN_RIGHT_PAREN) {
+                consume(state, TOKEN_COMMA);
+            }
+        }
+
+        prim = (Expr) {
+            .type = EXPR_CALL,
+            .lexeme = {
+                    .start = prim.lexeme.start,
+                    .len = previous(state)->lexeme.start - prim.lexeme.start + previous(state)->lexeme.len,
+                    .line = prim.lexeme.line,
+            },
+            .call = {
+                .callee = arena_alloc_type(&state->arena, sizeof(prim), &prim),
+                .arguments = arguments,
+            }
+        };
+    }
+
+    return prim;
 }
 
 static Expr parse_primary(ParserState *state) {
@@ -495,16 +602,29 @@ static Expr parse_primary(ParserState *state) {
             .lexeme = {
                 .start = tok->lexeme.start,
                 .len = previous(state)->lexeme.start - tok->lexeme.start + previous(state)->lexeme.len,
+                .line = tok->lexeme.line,
             },
             .grouping = {
                 .expr = ptr,
             }
         };
-    } else if (match(state, TOKEN_IDENTIFIER)) {
-        return parse_identifier_or_call(state, false);
-    } else if (match(state, TOKEN_AT)) {
-        consume(state, TOKEN_IDENTIFIER);
-        return parse_identifier_or_call(state, true);
+    } else if (match(state, TOKEN_IDENTIFIER) || match(state, TOKEN_AT)) {
+        bool builtin = false;
+        if (previous(state)->type == TOKEN_AT) {
+            builtin = true;
+            consume(state, TOKEN_IDENTIFIER);
+        }
+
+        Token *id = previous(state);
+
+        return (Expr) {
+            .type = EXPR_IDENTIFIER,
+            .lexeme = id->lexeme,
+            .identifier = {
+                .id = id,
+                .builtin = builtin,
+            }
+        };
     } else if (match(state, TOKEN_NUMBER)) {
         return (Expr) {
             .type = EXPR_LITERAL,
@@ -515,48 +635,48 @@ static Expr parse_primary(ParserState *state) {
             }
         };
     } else {
-        error(state, peek(state)->line, "Unexpected token: %s", token_type_lexeme(peek(state)->type));
+        error(state, peek(state)->lexeme.line, "Unexpected token: %s", token_type_lexeme(peek(state)->type));
         advance(state);
         return (Expr){0};
     }
 }
 
-static Expr parse_identifier_or_call(ParserState *state, bool is_builtin) {
-    Token *id = previous(state);
+// static Expr parse_identifier_or_call(ParserState *state, bool is_builtin) {
+//     Token *id = previous(state);
 
-    if (!match(state, TOKEN_LEFT_PAREN)) return (Expr) {
-        .type = EXPR_IDENTIFIER,
-        .lexeme = id->lexeme,
-        .identifier = {
-            .id = id,
-            .builtin = is_builtin,
-        }
-    };
+//     if (!match(state, TOKEN_LEFT_PAREN)) return (Expr) {
+//         .type = EXPR_IDENTIFIER,
+//         .lexeme = id->lexeme,
+//         .identifier = {
+//             .id = id,
+//             .builtin = is_builtin,
+//         }
+//     };
 
-    Vector arguments = vector_new(sizeof(Expr));
+//     Vector arguments = vector_new(sizeof(Expr));
 
-    while (!is_at_end(state) && !match(state, TOKEN_RIGHT_PAREN)) {
-        Expr expr = parse_expr(state);
-        vector_push(&arguments, &expr);
+//     while (!is_at_end(state) && !match(state, TOKEN_RIGHT_PAREN)) {
+//         Expr expr = parse_expr(state);
+//         vector_push(&arguments, &expr);
 
-        if (peek(state)->type != TOKEN_RIGHT_PAREN) {
-            consume(state, TOKEN_COMMA);
-        }
-    }
+//         if (peek(state)->type != TOKEN_RIGHT_PAREN) {
+//             consume(state, TOKEN_COMMA);
+//         }
+//     }
 
-    return (Expr) {
-        .type = EXPR_CALL,
-        .lexeme = {
-                .start = id->lexeme.start,
-                .len = previous(state)->lexeme.start - id->lexeme.start + previous(state)->lexeme.len,
-        },
-        .call = {
-            .callee = id,
-            .arguments = arguments,
-            .builtin = is_builtin,
-        }
-    };
-}
+//     return (Expr) {
+//         .type = EXPR_CALL,
+//         .lexeme = {
+//                 .start = id->lexeme.start,
+//                 .len = previous(state)->lexeme.start - id->lexeme.start + previous(state)->lexeme.len,
+//         },
+//         .call = {
+//             .callee = id,
+//             .arguments = arguments,
+//             .builtin = is_builtin,
+//         }
+//     };
+// }
 
 static Token *advance(ParserState *state) {
     return vector_at(&state->tokens, state->current++);
@@ -597,7 +717,7 @@ Token *consume(ParserState *state, TokenType type) {
         return previous(state);
     }
     Token *token = peek(state);
-    error(state, token->line, "ERROR while parsing: Expected %s, got %s.\n", token_type_lexeme(type), token_type_lexeme(peek(state)->type));
+    error(state, token->lexeme.line, "ERROR while parsing: Expected %s, got %s.\n", token_type_lexeme(type), token_type_lexeme(peek(state)->type));
     return nullptr;
 }
 

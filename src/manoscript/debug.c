@@ -56,6 +56,8 @@ static const char *const TOKEN_TYPE_NAMES[] = {
     [TOKEN_RIGHT_PAREN] = "TOKEN_RIGHT_PAREN",
     [TOKEN_LEFT_BRACE] = "TOKEN_LEFT_BRACE",
     [TOKEN_RIGHT_BRACE] = "TOKEN_RIGHT_BRACE",
+    [TOKEN_LEFT_BRACKET] = "TOKEN_LEFT_BRACKET",
+    [TOKEN_RIGHT_BRACKET] = "TOKEN_RIGHT_BRACKET",
 
     // Special tokens
     [TOKEN_ASM_BLOCK] = "TOKEN_ASM_BLOCK",
@@ -111,6 +113,40 @@ void print_tokens(FILE *stream, const Vector tokens) {
 
 static void print_node(FILE *stream, const char *prefix, bool last, const char *label) {
     fprintf(stream, "%s%s%s\n", prefix, last ? "`-- " : "|-- ", label);
+}
+
+static void format_type_ast(TypeAst *type, char *buf, size_t buf_size) {
+    if (!type) {
+        snprintf(buf, buf_size, "<null>");
+        return;
+    }
+
+    switch (type->kind) {
+        case TYPEAST_IDENTIFIER:
+            if (type->identifier.id) {
+                snprintf(buf, buf_size, "%.*s",
+                    (int)type->identifier.id->lexeme.len,
+                    type->identifier.id->lexeme.start);
+            } else {
+                snprintf(buf, buf_size, "<null>");
+            }
+            break;
+        case TYPEAST_POINTER: {
+            char inner[192];
+            format_type_ast(type->pointer.ptr, inner, sizeof(inner));
+            snprintf(buf, buf_size, "*%s", inner);
+            break;
+        }
+        case TYPEAST_ARRAY: {
+            char inner[192];
+            format_type_ast(type->array.ptr, inner, sizeof(inner));
+            snprintf(buf, buf_size, "[%zu]%s", type->array.size, inner);
+            break;
+        }
+        default:
+            snprintf(buf, buf_size, "<unknown>");
+            break;
+    }
 }
 
 static void print_expr(FILE *stream, Expr *expr, const char *prefix, bool last) {
@@ -174,25 +210,30 @@ static void print_expr(FILE *stream, Expr *expr, const char *prefix, bool last) 
             }
             break;
 
-        case EXPR_ASSIGNMENT:
-            if (expr->assignment.id) {
-                snprintf(label, sizeof(label), "Assignment: %.*s",
-                    (int)expr->assignment.id->lexeme.len,
-                    expr->assignment.id->lexeme.start);
-            } else {
-                snprintf(label, sizeof(label), "Assignment: <null>");
+        case EXPR_ASSIGNMENT: {
+            print_node(stream, prefix, last, "Assignment");
+
+            char child_prefix[1024];
+            snprintf(child_prefix, sizeof(child_prefix),
+                "%s%s", prefix, last ? "    " : "|   ");
+
+            print_node(stream, child_prefix, false, "Target");
+            {
+                char lhs_prefix[2048];
+                snprintf(lhs_prefix, sizeof(lhs_prefix),
+                    "%s|   ", child_prefix);
+                print_expr(stream, expr->assignment.lhs, lhs_prefix, true);
             }
 
-            print_node(stream, prefix, last, label);
-
+            print_node(stream, child_prefix, true, "Value");
             {
-                char child_prefix[1024];
-                snprintf(child_prefix, sizeof(child_prefix),
-                    "%s%s", prefix, last ? "    " : "|   ");
-
-                print_expr(stream, expr->assignment.value, child_prefix, true);
+                char val_prefix[2048];
+                snprintf(val_prefix, sizeof(val_prefix),
+                    "%s    ", child_prefix);
+                print_expr(stream, expr->assignment.value, val_prefix, true);
             }
             break;
+        }
 
         case EXPR_IDENTIFIER:
             if (expr->identifier.id) {
@@ -217,28 +258,34 @@ static void print_expr(FILE *stream, Expr *expr, const char *prefix, bool last) 
             print_node(stream, prefix, last, label);
             break;
 
-        case EXPR_CALL:
-            if (expr->call.callee) {
-                snprintf(label, sizeof(label), "Call: %.*s",
-                    (int)expr->call.callee->lexeme.len,
-                    expr->call.callee->lexeme.start);
-            } else {
-                snprintf(label, sizeof(label), "Call: <null>");
+        case EXPR_CALL: {
+            print_node(stream, prefix, last, "Call");
+
+            char child_prefix[1024];
+            snprintf(child_prefix, sizeof(child_prefix),
+                "%s%s", prefix, last ? "    " : "|   ");
+
+            bool has_args = expr->call.arguments.size > 0;
+            print_node(stream, child_prefix, !has_args, "Callee");
+            {
+                char callee_prefix[2048];
+                snprintf(callee_prefix, sizeof(callee_prefix),
+                    "%s%s", child_prefix, has_args ? "|   " : "    ");
+                print_expr(stream, expr->call.callee, callee_prefix, true);
             }
 
-            print_node(stream, prefix, last, label);
-
-            if (expr->call.arguments.size > 0) {
-                char child_prefix[1024];
-                snprintf(child_prefix, sizeof(child_prefix),
-                    "%s%s", prefix, last ? "    " : "|   ");
+            if (has_args) {
+                print_node(stream, child_prefix, true, "Arguments");
+                char args_prefix[2048];
+                snprintf(args_prefix, sizeof(args_prefix), "%s    ", child_prefix);
 
                 for (size_t i = 0; i < expr->call.arguments.size; i++) {
                     Expr *arg = vector_at(&expr->call.arguments, i);
-                    print_expr(stream, arg, child_prefix, i == expr->call.arguments.size - 1);
+                    print_expr(stream, arg, args_prefix, i == expr->call.arguments.size - 1);
                 }
             }
             break;
+        }
     }
 }
 
@@ -273,14 +320,9 @@ static void print_stmt(FILE *stream, Stmt *stmt, const char *prefix, bool last) 
 
             print_node(stream, child_prefix, false, value);
 
-            if (stmt->var_decl.type_identifier) {
-                Token *type = stmt->var_decl.type_identifier;
-                snprintf(value, sizeof(value),
-                    "Type: %.*s",
-                    (int)type->lexeme.len, type->lexeme.start);
-            } else {
-                snprintf(value, sizeof(value), "Type: <null>");
-            }
+            char type_buf[192];
+            format_type_ast(stmt->var_decl.type, type_buf, sizeof(type_buf));
+            snprintf(value, sizeof(value), "Type: %s", type_buf);
 
             print_node(stream, child_prefix,
                 stmt->var_decl.initializer == NULL, value);
@@ -325,12 +367,13 @@ static void print_stmt(FILE *stream, Stmt *stmt, const char *prefix, bool last) 
 
                 for (size_t i = 0; i < stmt->fun_decl.parameters.size; i++) {
                     VarDeclStmt *param = vector_at(&stmt->fun_decl.parameters, i);
+                    char type_buf[192];
+                    format_type_ast(param->type, type_buf, sizeof(type_buf));
                     char p_buf[256];
-                    snprintf(p_buf, sizeof(p_buf), "%.*s: %.*s",
+                    snprintf(p_buf, sizeof(p_buf), "%.*s: %s",
                         param->identifier ? (int)param->identifier->lexeme.len : 6,
                         param->identifier ? param->identifier->lexeme.start : "<null>",
-                        param->type_identifier ? (int)param->type_identifier->lexeme.len : 6,
-                        param->type_identifier ? param->type_identifier->lexeme.start : "<null>");
+                        type_buf);
                     print_node(stream, params_prefix, i == stmt->fun_decl.parameters.size - 1, p_buf);
                 }
             }
@@ -346,9 +389,9 @@ static void print_stmt(FILE *stream, Stmt *stmt, const char *prefix, bool last) 
                     stmt->fun_decl.output->identifier ? stmt->fun_decl.output->identifier->lexeme.start : "<null>");
                 print_node(stream, ret_prefix, false, id_val);
 
-                snprintf(type_val, sizeof(type_val), "Type: %.*s",
-                    stmt->fun_decl.output->type_identifier ? (int)stmt->fun_decl.output->type_identifier->lexeme.len : 6,
-                    stmt->fun_decl.output->type_identifier ? stmt->fun_decl.output->type_identifier->lexeme.start : "<null>");
+                char ret_type_buf[192];
+                format_type_ast(stmt->fun_decl.output->type, ret_type_buf, sizeof(ret_type_buf));
+                snprintf(type_val, sizeof(type_val), "Type: %s", ret_type_buf);
                 print_node(stream, ret_prefix, true, type_val);
             }
 

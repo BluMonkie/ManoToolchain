@@ -29,8 +29,10 @@ static ManoType analyze_call_expr(AnalyzerState *state, CallExpr *expr);
 static ManoType analyze_binary_expr(AnalyzerState *state, BinaryExpr *expr);
 
 static bool match_type(ManoType t1, ManoType t2);
-static const char *get_type_name(ManoType type);
+static const char *get_type_name(AnalyzerState *state, ManoType type);
 static bool is_alphanumeric(char c);
+static Expr *unwrap_grouping(Expr *expr);
+static bool is_lvalue(Expr *expr);
 static void error(AnalyzerState *state, int line, const char *msg, ...);
 
 AnalyzerState analyzer_new(Program program, SymbolMap *symbols) {
@@ -116,16 +118,17 @@ static void analyze_var_decl(AnalyzerState *state, VarDeclStmt *stmt) {
     StringSlice name = stmt->identifier->lexeme;
 
     if (symbol_exists_in_current_scope(state->symbols, name, state->is_builtin)) {
-        error(state, stmt->identifier->line, "variable '%.*s' already defined in scope, previous definition at line %d", name.len, name.start, symbol_get_symbol(state->symbols, name, state->is_builtin)->var.stmt->identifier->line);
+        error(state, stmt->identifier->lexeme.line, "variable '%.*s' already defined in scope, previous definition at line %d", name.len, name.start, symbol_get_symbol(state->symbols, name, state->is_builtin)->var.stmt->identifier->lexeme.line);
         return;
     }
     symbol_define_var(state->symbols, stmt, state->is_builtin);
+    Symbol *sym = symbol_get_symbol(state->symbols, stmt->identifier->lexeme, state->is_builtin);
     if (stmt->initializer != nullptr) {
         ManoType expr_type = analyze_expr(state, stmt->initializer);
         
         if (expr_type.kind == TYPE_INVALID) return;
         if (!match_type(expr_type, symbol_get_symbol(state->symbols, stmt->identifier->lexeme, state->is_builtin)->var.type)) {
-            error(state, stmt->identifier->line, "type mismatch, expected %.*s, but expression evaluated to %s", stmt->type_identifier->lexeme.len, stmt->type_identifier->lexeme.start, get_type_name(expr_type));
+            error(state, stmt->identifier->lexeme.line, "type mismatch, expected %s, but expression evaluated to %s", get_type_name(state, sym->var.type), get_type_name(state, expr_type));
         }
     }
 
@@ -136,7 +139,7 @@ static void analyze_fun_decl(AnalyzerState *state, FunDeclStmt *stmt) {
     StringSlice name = stmt->identifier->lexeme;
 
     if (symbol_exists_in_current_scope(state->symbols, name, state->is_builtin)) {
-        error(state, stmt->identifier->line, "function '%.*s' already defined in scope, previous definition at line %d", name.len, name.start, symbol_get_symbol(state->symbols, name, state->is_builtin)->fun.stmt->identifier->line);
+        error(state, stmt->identifier->lexeme.line, "function '%.*s' already defined in scope, previous definition at line %d", name.len, name.start, symbol_get_symbol(state->symbols, name, state->is_builtin)->fun.stmt->identifier->lexeme.line);
         return;
     }
     symbol_define_function(state->symbols, stmt, state->is_builtin);
@@ -161,7 +164,7 @@ static void analyze_asm(AnalyzerState *state, AsmStmt *stmt) {
     Vector sb = vector_new_with_capacity(sizeof(char), asm.len);
 
     const char *c = asm.start;
-    int line = stmt->asm->line;
+    int line = stmt->asm->lexeme.line;
     while (c < end && (*c == ' ' || *c == '\t' || *c == '\r' || *c == '\n')){
         if (*c == '\n') {
             line++;
@@ -220,7 +223,7 @@ static void analyze_if(AnalyzerState *state, IfStmt *stmt) {
     ManoType t1 = analyze_expr(state, stmt->condition);
     if (t1.kind != TYPE_PRIMITVE || (t1.primitive != PRIMITIVE_BOOL && t1.primitive != PRIMITIVE_I16 && t1.primitive != PRIMITIVE_U16)) {
         // TODO: pass the correct line
-        error(state, 0, "if statement condition type mismatch, expected bool, i16 or u16, got %s", get_type_name(t1));
+        error(state, 0, "if statement condition type mismatch, expected bool, i16 or u16, got %s", get_type_name(state, t1));
     }
 
     analyze_stmt(state, stmt->then_arm);
@@ -233,7 +236,7 @@ static void analyze_while(AnalyzerState *state, WhileStmt *stmt) {
     ManoType t1 = analyze_expr(state, stmt->condition);
     if (t1.kind != TYPE_PRIMITVE || (t1.primitive != PRIMITIVE_BOOL && t1.primitive != PRIMITIVE_I16 && t1.primitive != PRIMITIVE_U16)) {
         // TODO: pass the correct line
-        error(state, 0, "while statement condition type mismatch, expected bool, i16 or u16, got %s", get_type_name(t1));
+        error(state, 0, "while statement condition type mismatch, expected bool, i16 or u16, got %s", get_type_name(state, t1));
     }
 
     analyze_stmt(state, stmt->body);
@@ -272,7 +275,29 @@ static ManoType analyze_literal_expr(LiteralExpr *expr) {
 }
 
 static ManoType analyze_unary_expr(AnalyzerState *state, UnaryExpr *expr) {
-    return analyze_expr(state, expr->operand);
+    expr->operand = unwrap_grouping(expr->operand);
+    ManoType inner_type = analyze_expr(state, expr->operand);
+    if (expr->op->type == TOKEN_AMP) {
+        if (!is_lvalue(expr->operand)) {
+            error(state, expr->op->lexeme.line, "cannot take address of %s, it is not an lvalue", get_type_name(state, inner_type));
+            return INVALID_TYPE;
+        }
+
+        inner_type = (ManoType) {
+            .kind = TYPE_POINTER,
+            .pointer = {
+                .type = arena_alloc_type(&state->arena, sizeof(inner_type), &inner_type),
+            }
+        };
+    } else if (expr->op->type == TOKEN_STAR) {
+        if (inner_type.kind != TYPE_POINTER) {
+            error(state, expr->op->lexeme.line, "type %s can't be dereferenced, it is not a pointer", get_type_name(state, inner_type));
+            return INVALID_TYPE;
+        }
+        inner_type = *inner_type.pointer.type;
+    }
+
+    return inner_type;
 }
 
 static ManoType analyze_grouping_expr(AnalyzerState *state, GroupingExpr *expr) {
@@ -284,11 +309,11 @@ static ManoType analyze_identifier_expr(AnalyzerState *state, IdentifierExpr *ex
     Symbol *sym = symbol_get_symbol(state->symbols, name, expr->builtin);
 
     if (sym == nullptr) {
-        error(state, expr->id->line, "identifier %.*s not found in scope", name.len, name.start);
+        error(state, expr->id->lexeme.line, "identifier %.*s not found in scope", name.len, name.start);
         return INVALID_TYPE;
     }
     if (sym->kind != SYMBOL_VAR) {
-        error(state, expr->id->line, "identifier %.*s is not a variable", name.len, name.start);
+        error(state, expr->id->lexeme.line, "identifier %.*s is not a variable", name.len, name.start);
         return INVALID_TYPE;    
     }
 
@@ -297,38 +322,40 @@ static ManoType analyze_identifier_expr(AnalyzerState *state, IdentifierExpr *ex
 }
 
 static ManoType analyze_assignment_expr(AnalyzerState *state, AssignmentExpr *expr) {
-    StringSlice name = expr->id->lexeme;
-    Symbol *sym = symbol_get_symbol(state->symbols, name, expr->builtin);
+    expr->lhs = unwrap_grouping(expr->lhs);
 
-    if (sym == nullptr) {
-        error(state, expr->id->line, "identifier %.*s not found in scope", name.len, name.start);
+    if (!is_lvalue(expr->lhs)) {
+        error(state, expr->lhs->lexeme.line, "expression %.*s is not assignable, lhs must be an lvalue", expr->lhs->lexeme.len, expr->lhs->lexeme.start);
         return INVALID_TYPE;
     }
-    if (sym->kind != SYMBOL_VAR) {
-        error(state, expr->id->line, "identifier %.*s is not a variable", name.len, name.start);
-        return INVALID_TYPE;    
-    }
 
+    ManoType lhs = analyze_expr(state, expr->lhs);
     ManoType rhs = analyze_expr(state, expr->value);
-    if (!match_type(sym->var.type, rhs)) {
-        error(state, expr->id->line, "type mismatch: type of lhs (%s) is not compatible with type of rhs (%s)", get_type_name(sym->var.type), get_type_name(rhs));
+
+    if (!match_type(lhs, rhs)) {
+        error(state, expr->lhs->lexeme.line, "type mismatch: type of lhs (%s) is not compatible with type of rhs (%s)", get_type_name(state, lhs), get_type_name(state, rhs));
         return INVALID_TYPE;
     }
 
-    expr->sym = sym;
-    return sym->var.type;
+    return lhs;
 }
 
 static ManoType analyze_call_expr(AnalyzerState *state, CallExpr *expr) {
-    StringSlice name = expr->callee->lexeme;
-    Symbol *sym = symbol_get_symbol(state->symbols, name, expr->builtin);
+    if (expr->callee->type != EXPR_IDENTIFIER) {
+        error(state, expr->callee->lexeme.line, "expression %.*s is not a function", expr->callee->lexeme.len, expr->callee->lexeme.start);
+        return INVALID_TYPE; 
+    }
+
+    StringSlice name = expr->callee->identifier.id->lexeme;
+    Symbol *sym = symbol_get_symbol(state->symbols, name, expr->callee->identifier.builtin);
+    expr->callee->identifier.sym = sym;
 
     if (sym == nullptr) {
-        error(state, expr->callee->line, "function %.*s not found in scope", name.len, name.start);
+        error(state, expr->callee->lexeme.line, "function %.*s not found in scope", name.len, name.start);
         return INVALID_TYPE;
     }
     if (sym->kind != SYMBOL_FUN) {
-        error(state, expr->callee->line, "identifier %.*s is not a function", name.len, name.start);
+        error(state, expr->callee->lexeme.line, "identifier %.*s is not a function", name.len, name.start);
         return INVALID_TYPE;    
     }
 
@@ -336,7 +363,7 @@ static ManoType analyze_call_expr(AnalyzerState *state, CallExpr *expr) {
     FunDeclStmt *decl = sym->fun.stmt;
 
     if (expr->arguments.size != decl->parameters.size) {
-        error(state, expr->callee->line, "argument mismatch, function %.*s expects %d arguments, provided %d", name.len, name.start, decl->parameters.size, expr->arguments.size);
+        error(state, expr->callee->lexeme.line, "argument mismatch, function %.*s expects %d arguments, provided %d", name.len, name.start, decl->parameters.size, expr->arguments.size);
         return INVALID_TYPE;    
     }    
     // check argument types
@@ -349,7 +376,7 @@ static ManoType analyze_call_expr(AnalyzerState *state, CallExpr *expr) {
         ManoType arg_type = analyze_expr(state, arg);
 
         if (!match_type(req_type, arg_type)) {
-            error(state, expr->callee->line, "argument type mismatch, function %.*s expects argument (%.*s) of type %s, provided %s", name.len, name.start, param_sym->sym_name.len, param_sym->sym_name.start, get_type_name(req_type), get_type_name(arg_type));
+            error(state, expr->callee->lexeme.line, "argument type mismatch, function %.*s expects argument (%.*s) of type %s, provided %s", name.len, name.start, param_sym->sym_name.len, param_sym->sym_name.start, get_type_name(state, req_type), get_type_name(state, arg_type));
             return INVALID_TYPE;
         }
     }
@@ -367,11 +394,11 @@ static ManoType analyze_binary_expr(AnalyzerState *state, BinaryExpr *expr) {
     }
 
     if (t1.kind != t2.kind) {
-        error(state, expr->op->line, "type mismatch, operator '%.*s' not applicable on operands of type '%s' and '%s'", expr->op->lexeme.len, expr->op->lexeme.start, get_type_name(t1), get_type_name(t2));
+        error(state, expr->op->lexeme.line, "type mismatch, operator '%.*s' not applicable on operands of type '%s' and '%s'", expr->op->lexeme.len, expr->op->lexeme.start, get_type_name(state, t1), get_type_name(state, t2));
         return INVALID_TYPE;
     }
     if (t1.kind == TYPE_PRIMITVE && t1.primitive != t2.primitive) {
-        error(state, expr->op->line, "type mismatch, operator '%.*s' not applicable on operands of type '%s' and '%s'", expr->op->lexeme.len, expr->op->lexeme.start, get_type_name(t1), get_type_name(t2));
+        error(state, expr->op->lexeme.line, "type mismatch, operator '%.*s' not applicable on operands of type '%s' and '%s'", expr->op->lexeme.len, expr->op->lexeme.start, get_type_name(state, t1), get_type_name(state, t2));
         return INVALID_TYPE;
     }
 
@@ -414,6 +441,8 @@ static bool match_type(ManoType t1, ManoType t2) {
     switch (t1.kind) {
         case TYPE_PRIMITVE:
             return t1.primitive == t2.primitive;
+        case TYPE_POINTER:
+            return match_type(*t1.pointer.type, *t2.pointer.type);
         case TYPE_INVALID:
             return true;
         case TYPE_VOID:
@@ -423,7 +452,7 @@ static bool match_type(ManoType t1, ManoType t2) {
     return false;
 }
 
-static const char *get_type_name(ManoType type) {
+static const char *get_type_name(AnalyzerState *state, ManoType type) {
     switch (type.kind) {
         case TYPE_PRIMITVE:
             switch (type.primitive) {
@@ -435,6 +464,12 @@ static const char *get_type_name(ManoType type) {
                     return "bool";
             }
             break;
+        case TYPE_POINTER:
+            const char *inner = get_type_name(state, *type.pointer.type);
+            size_t size = sizeof(char) * (strlen(inner) + 2);
+            char *buf = arena_alloc(&state->arena, size);
+            snprintf(buf, size, "%s*", inner);
+            return buf;
         case TYPE_VOID:
             return "<void>";
         case TYPE_INVALID:
@@ -443,8 +478,20 @@ static const char *get_type_name(ManoType type) {
     return "<invalid>";
 }
 
+static bool is_lvalue(Expr *expr) {
+    return (expr->type == EXPR_IDENTIFIER) || (expr->type == EXPR_UNARY && expr->unary.op->type == TOKEN_STAR);
+}
+
 static bool is_alphanumeric(char c) {
     return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || (c >= '0' && c <= '9');
+}
+
+static Expr *unwrap_grouping(Expr *expr) {
+    while (expr->type == EXPR_GROUPING) {
+        expr = expr->grouping.expr;
+    }
+
+    return expr;
 }
 
 static void error(AnalyzerState *state, int line, const char *msg, ...) {

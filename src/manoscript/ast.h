@@ -6,6 +6,37 @@
 
 typedef struct Symbol Symbol;
 
+typedef struct TypeAst TypeAst;
+
+typedef enum {
+    TYPEAST_IDENTIFIER,
+    TYPEAST_POINTER,
+    TYPEAST_ARRAY
+} TypeAstKind;
+
+typedef struct {
+    Token *id;
+} TypeAstIdentifier;
+
+typedef struct {
+    TypeAst *ptr;
+} TypeAstPointer;
+
+typedef struct {
+    TypeAst *ptr;
+    size_t size;
+} TypeAstArray;
+
+struct TypeAst {
+    TypeAstKind kind;
+    StringSlice lexeme;
+    union {
+        TypeAstIdentifier identifier;
+        TypeAstPointer pointer;
+        TypeAstArray array;
+    };
+};
+
 typedef enum {
     EXPR_BINARY,
     EXPR_UNARY,
@@ -45,10 +76,8 @@ typedef struct {
 } IdentifierExpr;
 
 typedef struct {
-    Token *id;
-    Symbol *sym;
+    Expr *lhs;
     Expr *value;
-    bool builtin;
 } AssignmentExpr;
 
 typedef enum {
@@ -63,10 +92,9 @@ typedef struct {
 } LiteralExpr;
 
 typedef struct {
-    Token *callee;
+    Expr *callee;
     Symbol *sym;
     Vector arguments;
-    bool builtin;
 } CallExpr;
 
 struct Expr {
@@ -99,7 +127,7 @@ typedef enum {
 
 typedef struct {
     Token *identifier;
-    Token *type_identifier;
+    TypeAst *type;
     Expr *initializer;
     Symbol *sym;
 } VarDeclStmt;

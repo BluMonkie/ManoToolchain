@@ -1,8 +1,8 @@
 program = { decl | stmt } ;
 
 decl = vardecl | fundecl;
-vardecl = "var" , IDENTIFIER , ":" , IDENTIFIER , [ "=" , expr] , ";" ;
-fundecl = "fun" , IDENTIFIER , "(" , [ IDENTIFIER , ":", IDENTIFIER ] , { "," , IDENTIFIER , ":", IDENTIFIER } , ")" , [ "->" , IDENTIFIER , ":" , IDENTIFIER ] , block ; 
+vardecl = "var" , IDENTIFIER , ":" , type , [ "=" , expr] , ";" ;
+fundecl = "fun" , IDENTIFIER , "(" , [ IDENTIFIER , ":", type ] , { "," , IDENTIFIER , ":", type } , ")" , [ "->" , IDENTIFIER , ":" , type ] , block ; 
 
 stmt = asm | block | if_stmt | while_stmt | expr_stmt ;
 asm = "asm" , "{" , { ASM_INST } , "}" ;
@@ -12,12 +12,13 @@ while_stmt = "while" , expr , block ;
 expr_stmt = expr , ";" ;
 
 expr = assignment ;
-assignment = ( (IDENTIFIER | "@" , IDENTIFIER) , "=" , assignment ) | comparison ;
+assignment = comparison , [ "=" , assignment] ;
 comparison = bitwise , [ ( "<" | "<=" | ">" | ">=" | "==" | "!=" ) , bitwise ] ;
 bitwise = shift , { ( "|" | "&" | "^" ) , shift } ;
 shift = term , { ( "<<" | ">>" ) , term } ;
 term = factor , { ( "+" | "-" ) , factor } ;
 factor = unary , { ( "*" | "/" | "%") , unary } ;
-unary = ( "+" | "-" | "~" ) , unary | primary;
-primary = "(" , expr , ")" | LITERAL | IDENTIFIER | "@" , IDENTIFIER | call | "@" , call ;
-call = IDENTIFIER , "(" , [ expr , { "," , expr } ] , ")" ;
+unary = ( "+" | "-" | "~" | "*" | "&" ) , unary | postfix ;
+postfix = primary , { ( "(" , [ expr , { "," , expr } ] , ")" ) | ( "[" , expr , "]" ) } ;
+primary = "(" , expr , ")" | LITERAL | [ "@" ] , IDENTIFIER ;
+type = [ "@" ] , IDENTIFIER , { ( "*" | ( "[" , NUMBER , "]" ) ) } ;

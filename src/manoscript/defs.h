@@ -7,6 +7,7 @@
 typedef struct {
     const char *start;
     size_t len;
+    size_t line;
 } StringSlice;
 
 typedef enum {
@@ -37,6 +38,7 @@ typedef enum {
     TOKEN_COLON, TOKEN_SEMICOLON,
     TOKEN_LEFT_PAREN, TOKEN_RIGHT_PAREN,
     TOKEN_LEFT_BRACE, TOKEN_RIGHT_BRACE,
+    TOKEN_LEFT_BRACKET, TOKEN_RIGHT_BRACKET,
 
     // Special tokens
     TOKEN_ASM_BLOCK, TOKEN_EOF,
@@ -45,7 +47,6 @@ typedef enum {
 typedef struct {
     TokenType type;
     StringSlice lexeme;
-    int line;
     union {
         int64_t number;
     } data;
@@ -92,6 +93,8 @@ static inline const char *token_type_lexeme(TokenType type) {
         [TOKEN_RIGHT_PAREN]   = ")",
         [TOKEN_LEFT_BRACE]    = "{",
         [TOKEN_RIGHT_BRACE]   = "}",
+        [TOKEN_LEFT_BRACKET]    = "[",
+        [TOKEN_RIGHT_BRACKET]   = "]",
         
         [TOKEN_ASM_BLOCK]     = "asm block",
         [TOKEN_EOF]           = "EOF",
@@ -148,9 +151,13 @@ typedef struct {
     const char *comment;
 } ManoInst;
 
+typedef struct ManoType ManoType;
+
 typedef enum {
     TYPE_VOID,
     TYPE_PRIMITVE,
+    TYPE_ARRAY,
+    TYPE_POINTER,
     TYPE_INVALID,
 } ManoTypeKind;
 
@@ -159,11 +166,21 @@ typedef enum {
 } PrimitiveType;
 
 typedef struct {
+    ManoType *type;
+    size_t *size;
+} ArrayType;
+
+typedef struct {
+    ManoType *type;
+} PointerType;
+
+struct ManoType {
     ManoTypeKind kind;
     union {
         PrimitiveType primitive;
+        PointerType pointer;
     };
-} ManoType;
+};
 
 static const ManoType VOID_TYPE = { .kind = TYPE_VOID };
 static const ManoType INVALID_TYPE = { .kind = TYPE_INVALID };

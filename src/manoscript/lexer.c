@@ -266,9 +266,9 @@ static void add_token(LexerState *state, TokenType type) {
         .lexeme = (StringSlice) {
             .start = state->src + state->begin,
             .len = state->current - state->begin,
+            .line = state->line,
         },
         .type = type,
-        .line = state->line,
     };
 
     vector_push(&state->tokens, &token);
@@ -279,12 +279,12 @@ static void add_number_token(LexerState *state, TokenType type, int64_t number) 
         .lexeme = (StringSlice) {
             .start = state->src + state->begin,
             .len = state->current - state->begin,
+            .line = state->line,
         },
         .type = type,
         .data = {
             .number = number,
         },
-        .line = state->line,
     };
 
     vector_push(&state->tokens, &token);
