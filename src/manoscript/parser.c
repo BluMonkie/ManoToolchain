@@ -347,7 +347,7 @@ static TypeAst parse_array_type(ParserState *state, TypeAst inner) {
     Token *size_tok = consume(state, TOKEN_NUMBER);
     consume(state, TOKEN_RIGHT_BRACKET);
 
-    if (size_tok->data.number <= 0 || size_tok->data.number >= 4096) {
+    if (size_tok->data.number.value <= 0 || size_tok->data.number.value >= 4096) {
         error(state, size_tok->lexeme.line, "invalid size %d, array size must be between 0 and 4096", size_tok->data.number);
     } 
 
@@ -355,7 +355,7 @@ static TypeAst parse_array_type(ParserState *state, TypeAst inner) {
         .kind = TYPEAST_ARRAY,
         .array = {
             .inner = arena_alloc_type(&state->arena, sizeof(inner), &inner),
-            .size = size_tok->data.number,
+            .size = size_tok->data.number.value,
         },
         .lexeme = {
             .start = inner.lexeme.start,
@@ -397,42 +397,6 @@ static Expr parse_assignment(ParserState *state) {
     }
 
     return expr;
-
-    // bool is_builtin_assign = check(state, TOKEN_AT) && 
-    //     peek_next(state) != nullptr && peek_next(state)->type == TOKEN_IDENTIFIER && 
-    //     peek_next_next(state) != nullptr && peek_next_next(state)->type == TOKEN_EQUAL;
-
-    // bool is_normal_assign = check(state, TOKEN_IDENTIFIER) && 
-    //     peek_next(state) != nullptr && peek_next(state)->type == TOKEN_EQUAL;
-
-    // if (is_builtin_assign || is_normal_assign) {
-    //     Token *tok = peek(state);
-    //     if (is_builtin_assign) {
-    //         advance(state);
-    //     }
-
-    //     Token *id = peek(state);
-
-    //     advance(state);
-    //     advance(state);
-
-    //     Expr expr = parse_assignment(state);
-    //     return (Expr) {
-    //         .type = EXPR_ASSIGNMENT,
-    //         .lexeme = {
-    //             .start = tok->lexeme.start,
-    //             .len = previous(state)->lexeme.start - tok->lexeme.start + previous(state)->lexeme.len,
-    //             .line = tok->lexeme.line,
-    //         },
-    //         .assignment = {
-    //             .id = id,
-    //             .value = arena_alloc_type(&state->arena, sizeof(expr), &expr),
-    //             .builtin = is_builtin_assign,
-    //         }
-    //     };
-    // }
-
-    // return parse_comparison(state);
 }
 
 static Expr parse_comparison(ParserState *state) {
@@ -683,12 +647,13 @@ static Expr parse_primary(ParserState *state) {
             }
         };
     } else if (match(state, TOKEN_NUMBER)) {
+        Token *prev = previous(state);
         return (Expr) {
             .type = EXPR_LITERAL,
             .lexeme = previous(state)->lexeme,
             .literal = {
-                .type = LIT_NUMBER,
-                .num = previous(state)->data.number,
+                .type = prev->data.number.is_signed ? LIT_SIGNED_NUMBER : LIT_UNSIGNED_NUMBER,
+                .num = previous(state)->data.number.value,
             }
         };
     } else {
@@ -697,43 +662,6 @@ static Expr parse_primary(ParserState *state) {
         return (Expr){0};
     }
 }
-
-// static Expr parse_identifier_or_call(ParserState *state, bool is_builtin) {
-//     Token *id = previous(state);
-
-//     if (!match(state, TOKEN_LEFT_PAREN)) return (Expr) {
-//         .type = EXPR_IDENTIFIER,
-//         .lexeme = id->lexeme,
-//         .identifier = {
-//             .id = id,
-//             .builtin = is_builtin,
-//         }
-//     };
-
-//     Vector arguments = vector_new(sizeof(Expr));
-
-//     while (!is_at_end(state) && !match(state, TOKEN_RIGHT_PAREN)) {
-//         Expr expr = parse_expr(state);
-//         vector_push(&arguments, &expr);
-
-//         if (peek(state)->type != TOKEN_RIGHT_PAREN) {
-//             consume(state, TOKEN_COMMA);
-//         }
-//     }
-
-//     return (Expr) {
-//         .type = EXPR_CALL,
-//         .lexeme = {
-//                 .start = id->lexeme.start,
-//                 .len = previous(state)->lexeme.start - id->lexeme.start + previous(state)->lexeme.len,
-//         },
-//         .call = {
-//             .callee = id,
-//             .arguments = arguments,
-//             .builtin = is_builtin,
-//         }
-//     };
-// }
 
 static Token *advance(ParserState *state) {
     return vector_at(&state->tokens, state->current++);

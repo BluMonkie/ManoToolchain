@@ -249,8 +249,12 @@ static void print_expr(FILE *stream, Expr *expr, const char *prefix, bool last) 
 
         case EXPR_LITERAL:
             switch (expr->literal.type) {
-                case LIT_NUMBER:
-                    snprintf(label, sizeof(label), "Number: %d",
+                case LIT_SIGNED_NUMBER:
+                    snprintf(label, sizeof(label), "SignedNumber: %d",
+                        expr->literal.num);
+                    break;
+                case LIT_UNSIGNED_NUMBER:
+                    snprintf(label, sizeof(label), "UnsignedNumber: %d",
                         expr->literal.num);
                     break;
             }

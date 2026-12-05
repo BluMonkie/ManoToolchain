@@ -1,5 +1,6 @@
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
@@ -162,7 +163,7 @@ const char *symbol_get_map_const(SymbolMap *map, int num) {
     const char *mangled = next_const_sym(map);
 
     char *value_str = arena_alloc(&map->arena, 16);
-    snprintf(value_str, 16, "%d", num);
+    snprintf(value_str, 16, "%d", (int16_t)(uint16_t)num);
 
     ConstPair pair = {
         .value = num,

@@ -19,7 +19,7 @@ static bool match(LexerState *state, char c);
 static void consume(LexerState *state, char c);
 
 static void add_token(LexerState *state, TokenType type);
-static void add_number_token(LexerState *state, TokenType type, int64_t number);
+static void add_number_token(LexerState *state, TokenType type, int64_t number, bool is_signed);
 
 static TokenType match_lexeme_type(const char *str, size_t len);
 static void skip_whitespace(LexerState *state);
@@ -225,8 +225,9 @@ static void scan_number(LexerState *state, char first) {
         char c = advance(state);
         num = num * 10 + (c - '0');
     }
+    bool is_signed = !match(state, 'u');
 
-    add_number_token(state, TOKEN_NUMBER, num);
+    add_number_token(state, TOKEN_NUMBER, num, is_signed);
 }
 
 static void skip_single_comment(LexerState *state) {
@@ -280,7 +281,7 @@ static void add_token(LexerState *state, TokenType type) {
     vector_push(&state->tokens, &token);
 }
 
-static void add_number_token(LexerState *state, TokenType type, int64_t number) {
+static void add_number_token(LexerState *state, TokenType type, int64_t number, bool is_signed) {
     Token token = {
         .lexeme = (StringSlice) {
             .start = state->src + state->begin,
@@ -289,7 +290,10 @@ static void add_number_token(LexerState *state, TokenType type, int64_t number) 
         },
         .type = type,
         .data = {
-            .number = number,
+            .number = {
+                .value = number,
+                .is_signed = is_signed,
+            }
         },
     };
 

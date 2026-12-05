@@ -278,10 +278,15 @@ static ManoType analyze_expr(AnalyzerState *state, Expr *expr) {
 
 static ManoType analyze_literal_expr(LiteralExpr *expr) {
     switch (expr->type) {
-        case LIT_NUMBER:
+        case LIT_SIGNED_NUMBER:
             return (ManoType) {
                 .kind = TYPE_PRIMITVE,
                 .primitive = PRIMITIVE_I16,
+            };
+        case LIT_UNSIGNED_NUMBER:
+            return (ManoType) {
+                .kind = TYPE_PRIMITVE,
+                .primitive = PRIMITIVE_U16,
             };
     }
 

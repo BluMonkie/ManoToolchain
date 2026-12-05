@@ -48,7 +48,10 @@ typedef struct {
     TokenType type;
     StringSlice lexeme;
     union {
-        int64_t number;
+        struct {
+            int64_t value;
+            bool is_signed;
+        } number;
     } data;
 } Token;
 

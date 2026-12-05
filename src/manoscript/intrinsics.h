@@ -1,10 +1,14 @@
 #pragma once
 
 typedef enum {
-    INT_CMP_LS,
-    INT_CMP_GR,
-    INT_CMP_LS_EQ,
-    INT_CMP_GR_EQ,
+    INT_CMP_SGN_LS,
+    INT_CMP_SGN_GR,
+    INT_CMP_SGN_LS_EQ,
+    INT_CMP_SGN_GR_EQ,
+    INT_CMP_UGN_LS,
+    INT_CMP_UGN_GR,
+    INT_CMP_UGN_LS_EQ,
+    INT_CMP_UGN_GR_EQ,
     INT_CMP_EQ,
     INT_CMP_NEQ,
     INT_BIT_LSH,
@@ -14,6 +18,8 @@ typedef enum {
     INT_ARTH_MUL,
     INT_ARTH_DIV,
     INT_ARTH_REM,
+    INT_ARTH_UGN_DIV,
+    INT_ARTH_UGN_REM,
     INT_MEM_CPY,
     INT_COUNT,
 } Intrinsic;

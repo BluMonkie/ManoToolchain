@@ -82,7 +82,8 @@ typedef struct {
 } AssignmentExpr;
 
 typedef enum {
-    LIT_NUMBER
+    LIT_SIGNED_NUMBER,
+    LIT_UNSIGNED_NUMBER,
 } LiteralType;
 
 typedef struct {

@@ -458,27 +458,28 @@ static void emit_binary_comp_expr(CodegenState *state, BinaryExpr *expr, const c
         .type = INST_REG_CMA,
     });
     emit(state, (ManoInst) {
-        .type = INST_REG_INC,
-    });
-    emit(state, (ManoInst) {
         .type = INST_MEM_ADD,
         .argument = temp,
     });
+    emit(state, (ManoInst) {
+        .type = INST_REG_INC,
+    });
     
+    bool is_signed = expr->left->type_info.primitive == PRIMITIVE_I16;
     const char *jmp_label;
 
     switch (expr->op->type) {
         case TOKEN_LESS:
-            jmp_label = enable_intrinsic(state, INT_CMP_LS);
+            jmp_label = is_signed ? enable_intrinsic(state, INT_CMP_SGN_LS) : enable_intrinsic(state, INT_CMP_UGN_LS);
             break;
         case TOKEN_GREATER:
-            jmp_label = enable_intrinsic(state, INT_CMP_GR);
+            jmp_label = is_signed ? enable_intrinsic(state, INT_CMP_SGN_GR) : enable_intrinsic(state, INT_CMP_UGN_GR);
             break;
         case TOKEN_LESS_EQUAL:
-            jmp_label = enable_intrinsic(state, INT_CMP_LS_EQ);
+            jmp_label = is_signed ? enable_intrinsic(state, INT_CMP_SGN_LS_EQ) : enable_intrinsic(state, INT_CMP_UGN_LS_EQ);
             break;
         case TOKEN_GREATER_EQUAL:
-            jmp_label = enable_intrinsic(state, INT_CMP_GR_EQ);
+            jmp_label = is_signed ? enable_intrinsic(state, INT_CMP_SGN_GR_EQ) : enable_intrinsic(state, INT_CMP_UGN_GR_EQ);
             break;
         case TOKEN_EQUAL_EQUAL:
             jmp_label = enable_intrinsic(state, INT_CMP_EQ);
@@ -497,16 +498,17 @@ static void emit_binary_comp_expr(CodegenState *state, BinaryExpr *expr, const c
 }
 
 static void emit_binary_arg_intr_expr(CodegenState *state, BinaryExpr *expr, const char *temp) {
+    bool is_signed = expr->left->type_info.kind == TYPE_PRIMITVE && expr->left->type_info.primitive == PRIMITIVE_I16;
     Intrinsic intr;
     switch (expr->op->type) {
         case TOKEN_STAR:
             intr = INT_ARTH_MUL;
             break;
         case TOKEN_SLASH:
-            intr = INT_ARTH_DIV;
+            intr = is_signed ? INT_ARTH_DIV : INT_ARTH_UGN_DIV;
             break;
         case TOKEN_PERCENT:
-            intr = INT_ARTH_REM;
+            intr = is_signed ? INT_ARTH_REM : INT_ARTH_UGN_REM;
             break;
         case TOKEN_LESS_LESS:
             intr = INT_BIT_LSH;
