@@ -10,6 +10,7 @@ static void scan_token(LexerState *state);
 static void scan_identifier(LexerState *state);
 static void scan_asm(LexerState *state);
 static void scan_number(LexerState *state, char first);
+static void scan_character_literal(LexerState *state);
 static void skip_single_comment(LexerState *state);
 
 static char advance(LexerState *state);
@@ -19,7 +20,7 @@ static bool match(LexerState *state, char c);
 static void consume(LexerState *state, char c);
 
 static void add_token(LexerState *state, TokenType type);
-static void add_number_token(LexerState *state, TokenType type, int64_t number, bool is_signed);
+static void add_number_token(LexerState *state, int64_t number, bool is_signed);
 
 static TokenType match_lexeme_type(const char *str, size_t len);
 static void skip_whitespace(LexerState *state);
@@ -174,6 +175,9 @@ static void scan_token(LexerState *state) {
         case ']':
             add_token(state, TOKEN_RIGHT_BRACKET);
             break;
+        case '\'':
+            scan_character_literal(state);
+            break;
         case ' ':
         case '\t':
         case '\r':
@@ -227,7 +231,51 @@ static void scan_number(LexerState *state, char first) {
     }
     bool is_signed = !match(state, 'u');
 
-    add_number_token(state, TOKEN_NUMBER, num, is_signed);
+    add_number_token(state, num, is_signed);
+}
+
+static void scan_character_literal(LexerState *state) {
+    if (is_at_end(state)) {
+        error(state, "expected character, got EOF");
+        return;
+    }
+    unsigned char c = (unsigned char) advance(state);
+
+    if (c == '\\') {
+        if (is_at_end(state)) {
+            error(state, "expected character, got EOF");
+            return;
+        }
+
+        char c1 = advance(state);
+
+        switch (c1) {
+            case 'n':
+                c = '\n';
+                break;
+            case 'r':
+                c = '\r';
+                break;
+            case 't':
+                c = '\t';
+                break;
+            case '0':
+                c = '\0';
+                break;
+            case '\\':
+                c = '\\';
+                break;
+            case '\'':
+                c = '\'';
+                break;
+            default:
+                error(state, "unsupported escape code \\%c", c1);
+        }
+    }
+
+    consume(state, '\'');
+
+    add_number_token(state, c, true);
 }
 
 static void skip_single_comment(LexerState *state) {
@@ -281,14 +329,14 @@ static void add_token(LexerState *state, TokenType type) {
     vector_push(&state->tokens, &token);
 }
 
-static void add_number_token(LexerState *state, TokenType type, int64_t number, bool is_signed) {
+static void add_number_token(LexerState *state, int64_t number, bool is_signed) {
     Token token = {
         .lexeme = (StringSlice) {
             .start = state->src + state->begin,
             .len = state->current - state->begin,
             .line = state->line,
         },
-        .type = type,
+        .type = TOKEN_NUMBER,
         .data = {
             .number = {
                 .value = number,

@@ -96,8 +96,8 @@ static inline const char *token_type_lexeme(TokenType type) {
         [TOKEN_RIGHT_PAREN]   = ")",
         [TOKEN_LEFT_BRACE]    = "{",
         [TOKEN_RIGHT_BRACE]   = "}",
-        [TOKEN_LEFT_BRACKET]    = "[",
-        [TOKEN_RIGHT_BRACKET]   = "]",
+        [TOKEN_LEFT_BRACKET]  = "[",
+        [TOKEN_RIGHT_BRACKET] = "]",
         
         [TOKEN_ASM_BLOCK]     = "asm block",
         [TOKEN_EOF]           = "EOF",
