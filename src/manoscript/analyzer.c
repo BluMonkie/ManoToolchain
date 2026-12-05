@@ -288,6 +288,11 @@ static ManoType analyze_literal_expr(LiteralExpr *expr) {
                 .kind = TYPE_PRIMITVE,
                 .primitive = PRIMITIVE_U16,
             };
+        case LIT_BOOL:
+            return (ManoType) {
+                .kind = TYPE_PRIMITVE,
+                .primitive = PRIMITIVE_BOOL,
+            };
     }
 
     return INVALID_TYPE;

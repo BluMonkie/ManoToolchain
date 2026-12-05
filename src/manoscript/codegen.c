@@ -624,11 +624,25 @@ static void emit_identifier_expr(CodegenState *state, IdentifierExpr *expr) {
 }
 
 static void emit_literal_expr(CodegenState *state, LiteralExpr *expr) {
-    const char *label = symbol_get_map_const(state->symbols, expr->num);
-    emit(state, (ManoInst) {
-        .type = INST_MEM_LDA,
-        .argument = label,
-    });
+    switch (expr->type) {
+        case LIT_BOOL: {
+            const char *label = symbol_get_map_const(state->symbols, expr->bool_val);
+            emit(state, (ManoInst) {
+                .type = INST_MEM_LDA,
+                .argument = label,
+            }); 
+            break;
+        }
+        case LIT_SIGNED_NUMBER:
+        case LIT_UNSIGNED_NUMBER: {
+            const char *label = symbol_get_map_const(state->symbols, expr->num);
+            emit(state, (ManoInst) {
+                .type = INST_MEM_LDA,
+                .argument = label,
+            });
+            break;
+        }
+    }
 }
 
 static void emit_call_expr(CodegenState *state, CallExpr *expr) {

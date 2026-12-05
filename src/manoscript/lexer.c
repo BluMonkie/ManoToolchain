@@ -45,6 +45,8 @@ static const Keyword KEYWORDS[] = {
     {"if", TOKEN_IF},
     {"else", TOKEN_ELSE},
     {"while", TOKEN_WHILE},
+    {"true", TOKEN_TRUE},
+    {"false", TOKEN_FALSE},
 };
 
 LexerState lexer_new(const char *src) {

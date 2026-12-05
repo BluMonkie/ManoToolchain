@@ -656,6 +656,17 @@ static Expr parse_primary(ParserState *state) {
                 .num = previous(state)->data.number.value,
             }
         };
+    } else if (match(state, TOKEN_TRUE) || match(state, TOKEN_FALSE)) {
+        bool val = previous(state)->type == TOKEN_TRUE;
+
+        return (Expr) {
+            .type = EXPR_LITERAL,
+            .lexeme = previous(state)->lexeme,
+            .literal = {
+                .type = LIT_BOOL,
+                .bool_val = val,
+            }
+        };
     } else {
         error(state, peek(state)->lexeme.line, "Unexpected token: %s", token_type_lexeme(peek(state)->type));
         advance(state);

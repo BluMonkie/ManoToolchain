@@ -47,6 +47,8 @@ static const char *const TOKEN_TYPE_NAMES[] = {
     [TOKEN_IF] = "TOKEN_IF",
     [TOKEN_ELSE] = "TOKEN_ELSE",
     [TOKEN_WHILE] = "TOKEN_WHILE",
+    [TOKEN_TRUE] = "TOKEN_TRUE",
+    [TOKEN_FALSE] = "TOKEN_FALSE",
 
     // Punctuation
     [TOKEN_COMMA] = "TOKEN_COMMA",
@@ -256,6 +258,10 @@ static void print_expr(FILE *stream, Expr *expr, const char *prefix, bool last) 
                 case LIT_UNSIGNED_NUMBER:
                     snprintf(label, sizeof(label), "UnsignedNumber: %d",
                         expr->literal.num);
+                    break;
+                case LIT_BOOL: 
+                    snprintf(label, sizeof(label), "Bool: %d",
+                        expr->literal.bool_val);
                     break;
             }
 
