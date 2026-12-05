@@ -133,14 +133,14 @@ static void format_type_ast(TypeAst *type, char *buf, size_t buf_size) {
             break;
         case TYPEAST_POINTER: {
             char inner[192];
-            format_type_ast(type->pointer.ptr, inner, sizeof(inner));
-            snprintf(buf, buf_size, "*%s", inner);
+            format_type_ast(type->pointer.inner, inner, sizeof(inner));
+            snprintf(buf, buf_size, "%s*", inner);
             break;
         }
         case TYPEAST_ARRAY: {
             char inner[192];
-            format_type_ast(type->array.ptr, inner, sizeof(inner));
-            snprintf(buf, buf_size, "[%zu]%s", type->array.size, inner);
+            format_type_ast(type->array.inner, inner, sizeof(inner));
+            snprintf(buf, buf_size, "%s[%zu]", inner, type->array.size);
             break;
         }
         default:
@@ -283,6 +283,31 @@ static void print_expr(FILE *stream, Expr *expr, const char *prefix, bool last) 
                     Expr *arg = vector_at(&expr->call.arguments, i);
                     print_expr(stream, arg, args_prefix, i == expr->call.arguments.size - 1);
                 }
+            }
+            break;
+        }
+
+        case EXPR_INDEX: {
+            print_node(stream, prefix, last, "Index");
+
+            char child_prefix[1024];
+            snprintf(child_prefix, sizeof(child_prefix),
+                "%s%s", prefix, last ? "    " : "|   ");
+
+            print_node(stream, child_prefix, false, "Target");
+            {
+                char lhs_prefix[2048];
+                snprintf(lhs_prefix, sizeof(lhs_prefix),
+                    "%s|   ", child_prefix);
+                print_expr(stream, expr->index.lhs, lhs_prefix, true);
+            }
+
+            print_node(stream, child_prefix, true, "Index");
+            {
+                char idx_prefix[2048];
+                snprintf(idx_prefix, sizeof(idx_prefix),
+                    "%s    ", child_prefix);
+                print_expr(stream, expr->index.idx, idx_prefix, true);
             }
             break;
         }

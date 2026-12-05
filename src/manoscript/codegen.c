@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdarg.h>
+#include <time.h>
 
 #include "codegen.h"
 #include "common/arena.h"
@@ -16,7 +17,6 @@
 
 static void emit_stmt_inst(CodegenState *state, Stmt *stmt);
 static void emit_var_decl_inst(CodegenState *state, VarDeclStmt *stmt);
-static void emit_fun_decl_inst(CodegenState *state, FunDeclStmt *stmt);
 static void emit_asm_inst(CodegenState *state, AsmStmt *stmt);
 static void emit_block_inst(CodegenState *state, BlockStmt *stmt);
 static void emit_if_inst(CodegenState *state, IfStmt *stmt);
@@ -25,15 +25,16 @@ static void emit_while_inst(CodegenState *state, WhileStmt *stmt);
 static void emit_expr_inst(CodegenState *state, Expr *expr);
 static void emit_assignment_expr(CodegenState *state, AssignmentExpr *expr);
 static void emit_binary_expr(CodegenState *state, BinaryExpr *expr);
-static void emit_binary_add_expr(CodegenState *state, BinaryExpr *expr, const char *temp);
-static void emit_binary_sub_expr(CodegenState *state, BinaryExpr *expr, const char *temp);
-static void emit_binary_and_expr(CodegenState *state, BinaryExpr *expr, const char *temp);
+static void emit_binary_add_expr(CodegenState *state, const char *temp);
+static void emit_binary_sub_expr(CodegenState *state, const char *temp);
+static void emit_binary_and_expr(CodegenState *state, const char *temp);
 static void emit_binary_comp_expr(CodegenState *state, BinaryExpr *expr, const char *temp);
 static void emit_binary_arg_intr_expr(CodegenState *state, BinaryExpr *expr, const char *temp);
 static void emit_unary_expr(CodegenState *state, UnaryExpr *expr);
 static void emit_identifier_expr(CodegenState *state, IdentifierExpr *expr);
 static void emit_literal_expr(CodegenState *state, LiteralExpr *expr);
 static void emit_call_expr(CodegenState *state, CallExpr *expr);
+static void emit_index_expr(CodegenState *state, IndexExpr *expr);
 
 static void emit_data_section(CodegenState *state);
 static void emit_var_data_section(CodegenState *state);
@@ -43,6 +44,8 @@ static void emit_address_data_section(CodegenState *state);
 static void emit_function_section(CodegenState *state);
 
 static void emit(CodegenState *state, ManoInst inst);
+static bool get_address_of_expr(CodegenState *state, Expr *expr, const char **out);
+static void emit_memcpy_from_address(CodegenState *state, const char *src, const char *dest, size_t N);
 
 static const char *get_next_temporary(CodegenState *state);
 static const char *pop_temporary(CodegenState *state);
@@ -50,6 +53,7 @@ static const char *get_next_label(CodegenState *state);
 static const char *get_next_label_immediate(CodegenState *state);
 
 static char get_base36_char(unsigned int i);
+static size_t get_type_size(ManoType type);
 static const char *debug_message(CodegenState *state, const char *format, ...);
 
 CodegenState codegen_new(Program *program, SymbolMap *symbols) {
@@ -102,7 +106,7 @@ static void emit_stmt_inst(CodegenState *state, Stmt *stmt) {
             emit_var_decl_inst(state, &stmt->var_decl);
             break;
         case STMT_FUNDECL:
-            emit_fun_decl_inst(state, &stmt->fun_decl);
+            // emit_fun_decl_inst(state, &stmt->fun_decl);
             break;
         case STMT_EXPRESSION:
             emit_expr_inst(state, stmt->expr.expr);
@@ -126,19 +130,34 @@ static void emit_stmt_inst(CodegenState *state, Stmt *stmt) {
 
 static void emit_var_decl_inst(CodegenState *state, VarDeclStmt *stmt) {
     if (stmt->initializer != nullptr) {
-        emit_expr_inst(state, stmt->initializer);
-        Symbol *sym = stmt->sym;
-        emit(state, (ManoInst) {
-            .type = INST_MEM_STA,
-            .argument = sym->mangled,
-            .comment = debug_message(state, "expr -> %.*s", stmt->identifier->lexeme.len, stmt->identifier->lexeme.start),
-        });
-    }
-}
+        Expr *init = stmt->initializer;
+        int type_size = get_type_size(stmt->initializer->type_info);
 
-static void emit_fun_decl_inst(CodegenState *state, FunDeclStmt *stmt) {
-    // TODO: Check if symbol is available
-    // symbol_define_function(&state->symbols, stmt, state->is_builtin);
+        // Copy using AC
+        if (type_size == 1) {
+            emit_expr_inst(state, stmt->initializer);
+            Symbol *sym = stmt->sym;
+            emit(state, (ManoInst) {
+                .type = INST_MEM_STA,
+                .argument = sym->mangled,
+                .comment = debug_message(state, "expr -> %.*s", stmt->identifier->lexeme.len, stmt->identifier->lexeme.start),
+            });
+
+            return;
+        }
+
+        // Otherwise memcpy
+        const char *l_address = symbol_get_map_address(state->symbols, stmt->sym->mangled);
+        const char *r_address;
+        bool r_is_temporary = get_address_of_expr(state, init, &r_address);
+        
+        if (init->type == EXPR_CALL || init->type == EXPR_ASSIGNMENT) {
+            emit_expr_inst(state, init);
+        }
+        emit_memcpy_from_address(state, r_address, l_address, type_size);
+
+        if (r_is_temporary) pop_temporary(state);
+    }
 }
 
 static void emit_block_inst(CodegenState *state, BlockStmt *stmt) {
@@ -237,17 +256,106 @@ static void emit_expr_inst(CodegenState *state, Expr *expr) {
         case EXPR_CALL:
             emit_call_expr(state, &expr->call);
             break;
+        case EXPR_INDEX:
+            emit_index_expr(state, &expr->index);
+            break;
     }
 }
 
+static void emit_index_address(CodegenState *state, IndexExpr *expr, const char *temp) {
+    Expr *lhs = expr->lhs;
+
+    if (lhs->type == EXPR_UNARY) {
+        // case (*p)[]
+        emit_expr_inst(state, lhs->unary.operand);
+    } else {
+        // case p[]
+        Symbol *sym = lhs->identifier.sym;
+        const char *addr = symbol_get_map_address(state->symbols, sym->mangled);
+
+        emit(state, (ManoInst) {
+            .type = INST_MEM_LDA,
+            .argument = addr,
+        });
+    }
+    emit(state, (ManoInst) {
+        .type = INST_MEM_STA,
+        .argument = temp,
+    });
+
+    emit_expr_inst(state, expr->idx);
+    emit(state, (ManoInst) {
+        .type = INST_MEM_ADD,
+        .argument = temp,
+    });
+    emit(state, (ManoInst) {
+        .type = INST_MEM_STA,
+        .argument = temp,
+    });
+}
+
 static void emit_assignment_expr(CodegenState *state, AssignmentExpr *expr) {
-    if (expr->lhs->type == EXPR_IDENTIFIER) {
+    Expr *lhs = expr->lhs;
+    Expr *rhs = expr->value;
+    int type_size = get_type_size(expr->lhs->type_info);
+
+    // Simple assignment (identifier lvalue and type size == 1)
+    if (expr->lhs->type == EXPR_IDENTIFIER && type_size == 1) {
         emit_expr_inst(state, expr->value);
+
         emit(state, (ManoInst) {
             .type = INST_MEM_STA,
             .argument = expr->lhs->identifier.sym->mangled,
             .comment = debug_message(state, "%.*s = AC", expr->lhs->lexeme.len, expr->lhs->lexeme.start),
         });
+        return;
+    }
+    
+    // Otherwise assign using lvalue address (indirect)
+    const char *l_address;
+    bool l_is_temporary = get_address_of_expr(state, lhs, &l_address);
+
+    // Directly store using AC if size == 1
+    if (type_size == 1) {
+        emit_expr_inst(state, expr->value);
+        emit(state, (ManoInst) {
+            .type = INST_MEM_STA,
+            .argument = l_address,
+            .indirect = true,
+            .comment = debug_message(state, "%.*s = AC", expr->lhs->lexeme.len, expr->lhs->lexeme.start),
+        });
+        
+        if (l_is_temporary) pop_temporary(state);
+
+        return;
+    }
+
+    // Otherwise memcpy it
+    const char *r_address;
+    bool r_is_temporary = get_address_of_expr(state, rhs, &r_address);
+    
+    if (rhs->type == EXPR_CALL || rhs->type == EXPR_ASSIGNMENT) {
+        emit_expr_inst(state, rhs);
+    }
+    emit_memcpy_from_address(state, r_address, l_address, type_size);
+
+
+    if (l_is_temporary) pop_temporary(state);
+    if (r_is_temporary) pop_temporary(state);
+
+    if (expr->lhs->type == EXPR_INDEX) {
+        const char *temp = get_next_temporary(state);
+        emit_index_address(state, &expr->lhs->index, temp);
+        
+        emit_expr_inst(state, expr->value);
+
+        emit(state, (ManoInst) {
+            .type = INST_MEM_STA,
+            .argument = temp,
+            .indirect = true,
+            .comment = debug_message(state, "%.*s = AC", expr->lhs->lexeme.len, expr->lhs->lexeme.start),
+        });
+        pop_temporary(state);
         return;
     }
     
@@ -285,13 +393,13 @@ static void emit_binary_expr(CodegenState *state, BinaryExpr *expr) {
 
     switch (expr->op->type) {
         case TOKEN_PLUS:
-            emit_binary_add_expr(state, expr, temp);
+            emit_binary_add_expr(state, temp);
             break;
         case TOKEN_MINUS:
-            emit_binary_sub_expr(state, expr, temp);
+            emit_binary_sub_expr(state, temp);
             break;
         case TOKEN_AMP:
-            emit_binary_and_expr(state, expr, temp);
+            emit_binary_and_expr(state, temp);
             break;
         case TOKEN_LESS:
         case TOKEN_LESS_EQUAL:
@@ -317,14 +425,14 @@ static void emit_binary_expr(CodegenState *state, BinaryExpr *expr) {
     pop_temporary(state);
 }
 
-static void emit_binary_add_expr(CodegenState *state, BinaryExpr *expr, const char *temp) {
+static void emit_binary_add_expr(CodegenState *state, const char *temp) {
     emit(state, (ManoInst) {
         .type = INST_MEM_ADD,
         .argument = temp,
     });
 }
 
-static void emit_binary_sub_expr(CodegenState *state, BinaryExpr *expr, const char *temp) {
+static void emit_binary_sub_expr(CodegenState *state, const char *temp) {
     emit(state, (ManoInst) {
         .type = INST_REG_CMA,
     });
@@ -338,7 +446,7 @@ static void emit_binary_sub_expr(CodegenState *state, BinaryExpr *expr, const ch
     });
 }
 
-static void emit_binary_and_expr(CodegenState *state, BinaryExpr *expr, const char *temp) {
+static void emit_binary_and_expr(CodegenState *state, const char *temp) {
     emit(state, (ManoInst) {
         .type = INST_MEM_AND,
         .argument = temp,
@@ -418,7 +526,7 @@ static void emit_binary_arg_intr_expr(CodegenState *state, BinaryExpr *expr, con
 
     const char *label = enable_intrinsic(state, intr);
 
-    const char *slot = get_intrinsic_arg(state, intr);
+    const char *slot = get_intrinsic_arg1(state, intr);
     const char *t1 = get_next_temporary(state);
     emit(state, (ManoInst) {
         .type = INST_MEM_STA,
@@ -450,6 +558,10 @@ static void emit_unary_expr(CodegenState *state, UnaryExpr *expr) {
         if (inner->type == EXPR_UNARY) {
             // case &(*p)
             emit_expr_inst(state, inner->unary.operand);
+        } else if (inner->type == EXPR_INDEX) {
+            const char *temp = get_next_temporary(state);
+            emit_index_address(state, &inner->index, temp);
+            pop_temporary(state);
         } else {
             // case &p
             Symbol *sym = inner->identifier.sym;
@@ -524,25 +636,60 @@ static void emit_call_expr(CodegenState *state, CallExpr *expr) {
     for (size_t i = 0; i < expr->arguments.size; i++) {
         Expr *arg = vector_at(&expr->arguments, i);
 
-        emit_expr_inst(state, arg);
-        emit(state, (ManoInst) {
-            .type = INST_MEM_STA,
-            .argument = get_next_temporary(state),
-        });
+        // Just put the value into temp
+        if (get_type_size(arg->type_info) == 1) {
+            emit_expr_inst(state, arg);
+            emit(state, (ManoInst) {
+                .type = INST_MEM_STA,
+                .argument = get_next_temporary(state),
+            });
+
+            continue;
+        }
+
+        // Otherwise put the address of the value into temp
+        const char *addr;
+        bool is_temp = get_address_of_expr(state, arg, &addr);
+
+        // We need it in temp anyway, so if its not in one then put it in one
+        if (!is_temp) {
+            emit(state, (ManoInst) {
+                .type = INST_MEM_LDA,
+                .argument = addr,
+            });
+            emit(state, (ManoInst) {
+                .type = INST_MEM_STA,
+                .argument = get_next_temporary(state),
+            });
+        }
     }
 
     for (size_t i = sym_fun->params.size; i > 0; i--) {
         Symbol *param_sym = *((Symbol **) vector_at(&sym_fun->params, i - 1));
+        int type_size = get_type_size(param_sym->var.type);
 
-        emit(state, (ManoInst) {
-            .type = INST_MEM_LDA,
-            .argument = pop_temporary(state),  
-        });
-        emit(state, (ManoInst) {
-            .type = INST_MEM_STA,
-            .argument = param_sym->mangled,
-            .comment = debug_message(state, "arg %.*s", param_sym->sym_name.len, param_sym->sym_name.start),
-        });
+        // Just copy using AC
+        if (type_size == 1) {
+            emit(state, (ManoInst) {
+                .type = INST_MEM_LDA,
+                .argument = pop_temporary(state),  
+            });
+            emit(state, (ManoInst) {
+                .type = INST_MEM_STA,
+                .argument = param_sym->mangled,
+                .comment = debug_message(state, "arg %.*s", param_sym->sym_name.len, param_sym->sym_name.start),
+            });
+
+            continue;
+        }
+
+        Expr *arg = vector_at(&expr->arguments, i - 1);
+        if (arg->type == EXPR_CALL || arg->type == EXPR_ASSIGNMENT) {
+            emit_expr_inst(state, arg);
+        }
+
+        // Otherwise memcpy it from the address stored in temp
+        emit_memcpy_from_address(state, pop_temporary(state), symbol_get_map_address(state->symbols, param_sym->mangled), type_size);
     }
 
     emit(state, (ManoInst) {
@@ -550,6 +697,19 @@ static void emit_call_expr(CodegenState *state, CallExpr *expr) {
         .argument = sym->mangled,
         .comment = debug_message(state, "call %.*s", expr->callee->lexeme.len, expr->callee->lexeme.start),
     });
+}
+
+static void emit_index_expr(CodegenState *state, IndexExpr *expr) {
+    const char *temp = get_next_temporary(state);
+    emit_index_address(state, expr, temp);
+
+    emit(state, (ManoInst) {
+        .type = INST_MEM_LDA,
+        .argument = temp,
+        .indirect = true,
+    });
+
+    pop_temporary(state);
 }
 
 static void emit_data_section(CodegenState *state) {
@@ -563,6 +723,7 @@ static void emit_var_data_section(CodegenState *state) {
     for (size_t i = 0; i < state->symbols->symbol_map.size; i++) {
         Symbol *sym = *((Symbol **) vector_at(&state->symbols->symbol_map, i));
         if (sym->kind != SYMBOL_VAR) continue;
+        size_t size = sym->var.type.kind == TYPE_ARRAY ? sym->var.type.array.size : 1;
 
         emit(state, (ManoInst) {
             .type = INST_PSI_DEC,
@@ -570,6 +731,12 @@ static void emit_var_data_section(CodegenState *state) {
             .argument = "0",
             .comment = debug_message(state, "var %.*s", sym->sym_name.len, sym->sym_name.start),
         });
+        for (size_t i = 1; i < size; i++) {
+            emit(state, (ManoInst) {
+                .type = INST_PSI_DEC,
+                .argument = "0",
+            });
+        }
     }
 }
 
@@ -632,7 +799,7 @@ static void emit_function_section(CodegenState *state) {
             .comment = debug_message(state, "fun %s%.*s", sym->is_builtin ? "@" : "", stmt->identifier->lexeme.len, stmt->identifier->lexeme.start),
         });
         emit_block_inst(state, stmt->body);
-        if (stmt->output != nullptr) {
+        if (stmt->output != nullptr && get_type_size(stmt->output->sym->var.type) == 1) {
             emit(state, (ManoInst) {
                 .type = INST_MEM_LDA,
                 .argument = fun_sym->return_sym->mangled,
@@ -645,6 +812,78 @@ static void emit_function_section(CodegenState *state) {
             .comment = debug_message(state, "return %.*s", stmt->identifier->lexeme.len, stmt->identifier->lexeme.start),
         });
     }
+}
+
+static bool get_address_of_expr(CodegenState *state, Expr *expr, const char **out) {
+    switch (expr->type) {
+        case EXPR_GROUPING: {
+            return get_address_of_expr(state, expr->grouping.expr, out);
+        }
+        case EXPR_IDENTIFIER:
+            *out = symbol_get_map_address(state->symbols, expr->identifier.sym->mangled);
+            return false;
+        case EXPR_ASSIGNMENT: {
+            return get_address_of_expr(state, expr->assignment.lhs, out);
+        }
+        case EXPR_CALL: {
+            *out = symbol_get_map_address(state->symbols, expr->call.sym->fun.return_sym->mangled);
+            return false;
+        }
+        case EXPR_INDEX: {
+            *out = get_next_temporary(state);
+            
+            emit_index_address(state, &expr->index, *out);
+            return true;
+        }
+        case EXPR_UNARY: {
+            if (expr->unary.op->type == TOKEN_STAR) {
+                emit_expr_inst(state, expr->unary.operand);
+
+                *out = get_next_temporary(state);
+                emit(state, (ManoInst) {
+                    .type = INST_MEM_STA,
+                    .argument = *out,
+                });
+                return true;
+            }
+
+            assert(0 && "Unreachable code!");
+        }
+        case EXPR_BINARY:
+        case EXPR_LITERAL:
+            assert(0 && "Unreachable code!");
+    }
+
+    return false;
+}
+
+static void emit_memcpy_from_address(CodegenState *state, const char *src, const char *dest, size_t N) {
+    const char *count = symbol_get_map_const(state->symbols, N);
+
+    emit(state, (ManoInst) {
+        .type = INST_MEM_LDA,
+        .argument = src,
+    });
+    emit(state, (ManoInst) {
+        .type = INST_MEM_STA,
+        .argument = get_intrinsic_arg1(state, INT_MEM_CPY),
+    });
+    emit(state, (ManoInst) {
+        .type = INST_MEM_LDA,
+        .argument = dest,
+    });
+    emit(state, (ManoInst) {
+        .type = INST_MEM_STA,
+        .argument = get_intrinsic_arg2(state, INT_MEM_CPY),
+    });
+    emit(state, (ManoInst) {
+        .type = INST_MEM_LDA,
+        .argument = count,
+    });
+    emit(state, (ManoInst) {
+        .type = INST_MEM_BSA,
+        .argument = enable_intrinsic(state, INT_MEM_CPY),
+    });
 }
 
 static const char *get_next_temporary(CodegenState *state) {
@@ -704,6 +943,20 @@ static char get_base36_char(unsigned int i) {
     static const char alphanum[] = "0123456789abcdefghijklmnopqrstuvwxyz";
     
     return alphanum[i % 36];
+}
+
+static size_t get_type_size(ManoType type) {
+    switch (type.kind) {
+        case TYPE_PRIMITVE:
+        case TYPE_POINTER:
+            return 1;
+        case TYPE_ARRAY:
+            return type.array.size;
+        case TYPE_INVALID:
+        case TYPE_VOID:
+            assert(0 && "Unreachable code!");
+        }
+    assert(0 && "Unreachable code!");
 }
 
 static const char *debug_message(CodegenState *state, const char *format, ...) {

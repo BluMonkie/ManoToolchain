@@ -168,6 +168,12 @@ static void scan_token(LexerState *state) {
         case '}':
             add_token(state, TOKEN_RIGHT_BRACE);
             break;
+        case '[':
+            add_token(state, TOKEN_LEFT_BRACKET);
+            break;
+        case ']':
+            add_token(state, TOKEN_RIGHT_BRACKET);
+            break;
         case ' ':
         case '\t':
         case '\r':

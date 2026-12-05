@@ -19,11 +19,11 @@ typedef struct {
 } TypeAstIdentifier;
 
 typedef struct {
-    TypeAst *ptr;
+    TypeAst *inner;
 } TypeAstPointer;
 
 typedef struct {
-    TypeAst *ptr;
+    TypeAst *inner;
     size_t size;
 } TypeAstArray;
 
@@ -45,6 +45,7 @@ typedef enum {
     EXPR_IDENTIFIER,
     EXPR_LITERAL,
     EXPR_CALL,
+    EXPR_INDEX,
 } ExprType;
 
 typedef struct Scope {
@@ -97,9 +98,15 @@ typedef struct {
     Vector arguments;
 } CallExpr;
 
+typedef struct {
+    Expr *idx;
+    Expr *lhs;
+} IndexExpr;
+
 struct Expr {
     ExprType type;
     StringSlice lexeme;
+    ManoType type_info;
     union {
         UnaryExpr unary;
         BinaryExpr binary;
@@ -108,6 +115,7 @@ struct Expr {
         LiteralExpr literal;
         AssignmentExpr assignment;
         CallExpr call;
+        IndexExpr index;
     };
 };
 

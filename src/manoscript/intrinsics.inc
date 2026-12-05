@@ -9,7 +9,8 @@ static const char *get_next_label_immediate(CodegenState *state);
 static void emit(CodegenState *state, ManoInst inst);
 static const char *debug_message(CodegenState *state, const char *format, ...);
 
-static const char *get_intrinsic_arg(CodegenState *state, Intrinsic intr);
+static const char *get_intrinsic_arg1(CodegenState *state, Intrinsic intr);
+static const char *get_intrinsic_arg2(CodegenState *state, Intrinsic intr);
 typedef void (*IntrinsicEmitter)(CodegenState *state, const char*);
 
 const char *enable_intrinsic(CodegenState *state, Intrinsic intr) {
@@ -257,7 +258,7 @@ static void emit_cmp_neq(CodegenState *state, const char *label) {
 }
 
 static void emit_bit_lsh(CodegenState *state, const char *label) {
-    const char *arg = get_intrinsic_arg(state, INT_BIT_LSH);
+    const char *arg = get_intrinsic_arg1(state, INT_BIT_LSH);
     const char *temp = get_next_label(state);
     const char *llsh = get_next_label(state);
     const char *lloop = get_next_label(state);
@@ -332,7 +333,7 @@ static void emit_bit_lsh(CodegenState *state, const char *label) {
 }
 
 static void emit_bit_rsh(CodegenState *state, const char *label) {
-    const char *arg = get_intrinsic_arg(state, INT_BIT_RSH);
+    const char *arg = get_intrinsic_arg1(state, INT_BIT_RSH);
     const char *temp = get_next_label(state);
     const char *lrsh = get_next_label(state);
     const char *lloop = get_next_label(state);
@@ -407,7 +408,7 @@ static void emit_bit_rsh(CodegenState *state, const char *label) {
 }
 
 static void emit_bit_xor(CodegenState *state, const char *label) {
-    const char *arg = get_intrinsic_arg(state, INT_BIT_XOR);
+    const char *arg = get_intrinsic_arg1(state, INT_BIT_XOR);
     const char *l1 = get_next_label(state);
     const char *l2 = get_next_label(state);
 
@@ -489,7 +490,7 @@ static void emit_bit_xor(CodegenState *state, const char *label) {
 }
 
 static void emit_bit_or(CodegenState *state, const char *label) {
-    const char *arg = get_intrinsic_arg(state, INT_BIT_OR);
+    const char *arg = get_intrinsic_arg1(state, INT_BIT_OR);
     const char *l1 = get_next_label(state);
     
     emit(state, (ManoInst) {
@@ -538,7 +539,7 @@ static void emit_bit_or(CodegenState *state, const char *label) {
 
 static void emit_arth_mul(CodegenState *state, const char *label) {
     const char *count_c = symbol_get_map_const(state->symbols, -16);
-    const char *arg = get_intrinsic_arg(state, INT_ARTH_MUL);
+    const char *arg = get_intrinsic_arg1(state, INT_ARTH_MUL);
     const char *prod_l = get_next_label(state);
     const char *mult_l = get_next_label(state);
     const char *count_l = get_next_label(state);
@@ -662,7 +663,7 @@ static void emit_arth_mul(CodegenState *state, const char *label) {
 }
 
 static void emit_arth_div(CodegenState *state, const char *label) {
-    const char *arg = get_intrinsic_arg(state, INT_ARTH_DIV);
+    const char *arg = get_intrinsic_arg1(state, INT_ARTH_DIV);
     const char *count_c = symbol_get_map_const(state->symbols, -16);
     const char *rem_l = get_next_label(state);
     const char *div_l = get_next_label(state);
@@ -991,6 +992,77 @@ static void emit_arth_rem(CodegenState *state, const char *label) {
     });
 }
 
+static void emit_mem_cpy(CodegenState *state, const char *label) {
+    const char *src = get_intrinsic_arg1(state, INT_MEM_CPY);
+    const char *dest = get_intrinsic_arg2(state, INT_MEM_CPY);
+    const char *counter = get_next_label(state);
+    const char *loop_l = get_next_label(state);
+    
+    emit(state, (ManoInst) {
+        .type = INST_PSI_HEX,
+        .argument = "0",
+        .label = label,
+        .comment = debug_message(state, "intrinsic __memcpy"),
+    });
+    emit(state, (ManoInst) {
+        .type = INST_REG_CMA,
+    });
+    emit(state, (ManoInst) {
+        .type = INST_REG_INC,
+    });
+    emit(state, (ManoInst) {
+        .type = INST_MEM_STA,
+        .argument = counter,
+    });
+    emit(state, (ManoInst) {
+        .type = INST_MEM_LDA,
+        .argument = src,
+        .indirect = true,
+        .label = loop_l,
+    });
+    emit(state, (ManoInst) {
+        .type = INST_MEM_STA,
+        .argument = dest,
+        .indirect = true,
+    });
+    emit(state, (ManoInst) {
+        .type = INST_MEM_ISZ,
+        .argument = src,
+    });
+    emit(state, (ManoInst) {
+        .type = INST_MEM_ISZ,
+        .argument = dest,
+    });
+    emit(state, (ManoInst) {
+        .type = INST_MEM_ISZ,
+        .argument = counter,
+    });
+    emit(state, (ManoInst) {
+        .type = INST_MEM_BUN,
+        .argument = loop_l,
+    });
+    emit(state, (ManoInst) {
+        .type = INST_MEM_BUN,
+        .argument = label,
+        .indirect = true,
+    });
+    emit(state, (ManoInst) {
+        .type = INST_PSI_DEC,
+        .argument = "0",
+        .label = dest,
+    });
+    emit(state, (ManoInst) {
+        .type = INST_PSI_DEC,
+        .argument = "0",
+        .label = src,
+    });
+    emit(state, (ManoInst) {
+        .type = INST_PSI_DEC,
+        .argument = "0",
+        .label = counter,
+    });
+}
+
 const IntrinsicEmitter emitters[] = {
     [INT_CMP_LS] = emit_cmp_ls,
     [INT_CMP_GR] = emit_cmp_gr,
@@ -1005,6 +1077,7 @@ const IntrinsicEmitter emitters[] = {
     [INT_ARTH_MUL] = emit_arth_mul,
     [INT_ARTH_DIV] = emit_arth_div,
     [INT_ARTH_REM] = emit_arth_rem,
+    [INT_MEM_CPY] = emit_mem_cpy,
 };
 
 static void emit_intrinsics(CodegenState *state) {
@@ -1016,11 +1089,19 @@ static void emit_intrinsics(CodegenState *state) {
     }
 }
 
-static const char *get_intrinsic_arg(CodegenState *state, Intrinsic intr) {
+static const char *get_intrinsic_arg1(CodegenState *state, Intrinsic intr) {
     if (intr == INT_ARTH_REM) {
-        return get_intrinsic_arg(state, INT_ARTH_DIV); // Share the dividend slot!
+        return get_intrinsic_arg1(state, INT_ARTH_DIV); // Share the dividend slot!
     }
-    const char **label = &state->intrinsics[intr].arg_label;
+    const char **label = &state->intrinsics[intr].arg_labels[0];
+    if (*label == nullptr) {
+        *label = get_next_label(state);
+    }
+    return *label;
+}
+
+static const char *get_intrinsic_arg2(CodegenState *state, Intrinsic intr) {
+    const char **label = &state->intrinsics[intr].arg_labels[1];
     if (*label == nullptr) {
         *label = get_next_label(state);
     }

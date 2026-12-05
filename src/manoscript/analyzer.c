@@ -26,6 +26,7 @@ static ManoType analyze_grouping_expr(AnalyzerState *state, GroupingExpr *expr);
 static ManoType analyze_identifier_expr(AnalyzerState *state, IdentifierExpr *expr);
 static ManoType analyze_assignment_expr(AnalyzerState *state, AssignmentExpr *expr);
 static ManoType analyze_call_expr(AnalyzerState *state, CallExpr *expr);
+static ManoType analyze_index_expr(AnalyzerState *state, IndexExpr *expr);
 static ManoType analyze_binary_expr(AnalyzerState *state, BinaryExpr *expr);
 
 static bool match_type(ManoType t1, ManoType t2);
@@ -243,23 +244,36 @@ static void analyze_while(AnalyzerState *state, WhileStmt *stmt) {
 }
 
 static ManoType analyze_expr(AnalyzerState *state, Expr *expr) {
+    ManoType type = INVALID_TYPE;
     switch (expr->type) {
         case EXPR_LITERAL:
-            return analyze_literal_expr(&expr->literal);
+            type = analyze_literal_expr(&expr->literal);
+            break;
         case EXPR_UNARY:
-            return analyze_unary_expr(state, &expr->unary);
+            type = analyze_unary_expr(state, &expr->unary);
+            break;
         case EXPR_GROUPING:
-            return analyze_grouping_expr(state, &expr->grouping);
+            type = analyze_grouping_expr(state, &expr->grouping);
+            break;
         case EXPR_IDENTIFIER:
-            return analyze_identifier_expr(state, &expr->identifier);
+            type = analyze_identifier_expr(state, &expr->identifier);
+            break;
         case EXPR_ASSIGNMENT:
-            return analyze_assignment_expr(state, &expr->assignment);
+            type = analyze_assignment_expr(state, &expr->assignment);
+            break;
         case EXPR_CALL:
-            return analyze_call_expr(state, &expr->call);
+            type = analyze_call_expr(state, &expr->call);
+            break;
+        case EXPR_INDEX:
+            type = analyze_index_expr(state, &expr->index);
+            break;
         case EXPR_BINARY:
-            return analyze_binary_expr(state, &expr->binary);
+            type = analyze_binary_expr(state, &expr->binary);
+            break;
     }
-    return INVALID_TYPE;
+
+    expr->type_info = type;
+    return type;
 }
 
 static ManoType analyze_literal_expr(LiteralExpr *expr) {
@@ -323,6 +337,7 @@ static ManoType analyze_identifier_expr(AnalyzerState *state, IdentifierExpr *ex
 
 static ManoType analyze_assignment_expr(AnalyzerState *state, AssignmentExpr *expr) {
     expr->lhs = unwrap_grouping(expr->lhs);
+    expr->value = unwrap_grouping(expr->value);
 
     if (!is_lvalue(expr->lhs)) {
         error(state, expr->lhs->lexeme.line, "expression %.*s is not assignable, lhs must be an lvalue", expr->lhs->lexeme.len, expr->lhs->lexeme.start);
@@ -385,6 +400,29 @@ static ManoType analyze_call_expr(AnalyzerState *state, CallExpr *expr) {
     return sym_fun.return_sym == nullptr ? VOID_TYPE : sym_fun.return_sym->var.type;
 }
 
+static ManoType analyze_index_expr(AnalyzerState *state, IndexExpr *expr) {
+    expr->lhs = unwrap_grouping(expr->lhs);
+    ManoType lhs = analyze_expr(state ,expr->lhs);
+
+    if (lhs.kind != TYPE_ARRAY) {
+        error(state, expr->lhs->lexeme.line, "cannot index %.*s, it is not an array", expr->lhs->lexeme.len, expr->lhs->lexeme.start);
+        return INVALID_TYPE;
+    }
+
+    if (!is_lvalue(expr->lhs)) {
+        error(state, expr->lhs->lexeme.line, "cannot index %.*s, it is not an lvalue", expr->lhs->lexeme.len, expr->lhs->lexeme.start);
+        return INVALID_TYPE;
+    }
+
+    ManoType idx = analyze_expr(state, expr->idx);
+    if (idx.kind != TYPE_PRIMITVE) {
+        error(state, expr->lhs->lexeme.line, "invalid index %.*s, index must be number", expr->idx->lexeme.len, expr->idx->lexeme.start);
+        return INVALID_TYPE;
+    }
+    
+    return *lhs.array.type;
+}
+
 static ManoType analyze_binary_expr(AnalyzerState *state, BinaryExpr *expr) {
     ManoType t1 = analyze_expr(state, expr->left);
     ManoType t2 = analyze_expr(state, expr->right);
@@ -443,6 +481,8 @@ static bool match_type(ManoType t1, ManoType t2) {
             return t1.primitive == t2.primitive;
         case TYPE_POINTER:
             return match_type(*t1.pointer.type, *t2.pointer.type);
+        case TYPE_ARRAY:
+            return t1.array.size == t2.array.size && match_type(*t1.array.type, *t2.array.type);
         case TYPE_INVALID:
             return true;
         case TYPE_VOID:
@@ -464,12 +504,20 @@ static const char *get_type_name(AnalyzerState *state, ManoType type) {
                     return "bool";
             }
             break;
-        case TYPE_POINTER:
+        case TYPE_POINTER: {
             const char *inner = get_type_name(state, *type.pointer.type);
             size_t size = sizeof(char) * (strlen(inner) + 2);
             char *buf = arena_alloc(&state->arena, size);
             snprintf(buf, size, "%s*", inner);
             return buf;
+        }
+        case TYPE_ARRAY: {
+            const char *inner = get_type_name(state, *type.pointer.type);
+            size_t size = snprintf(NULL, 0, "%s[%zu]", inner, type.array.size) + 1;
+            char *buf = arena_alloc(&state->arena, size);
+            snprintf(buf, size,  "%s[%zu]", inner, type.array.size);
+            return buf;  
+        }
         case TYPE_VOID:
             return "<void>";
         case TYPE_INVALID:
@@ -479,7 +527,7 @@ static const char *get_type_name(AnalyzerState *state, ManoType type) {
 }
 
 static bool is_lvalue(Expr *expr) {
-    return (expr->type == EXPR_IDENTIFIER) || (expr->type == EXPR_UNARY && expr->unary.op->type == TOKEN_STAR);
+    return (expr->type == EXPR_IDENTIFIER) || (expr->type == EXPR_UNARY && expr->unary.op->type == TOKEN_STAR) || (expr->type == EXPR_INDEX);
 }
 
 static bool is_alphanumeric(char c) {

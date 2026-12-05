@@ -14,6 +14,7 @@ typedef enum {
     INT_ARTH_MUL,
     INT_ARTH_DIV,
     INT_ARTH_REM,
+    INT_MEM_CPY,
     INT_COUNT,
 } Intrinsic;
 
@@ -21,6 +22,6 @@ typedef struct {
     bool enabled;
     Intrinsic intr;
     const char *label;
-    const char *arg_label;
+    const char *arg_labels[2];
     const char *rem_label; // Used only by / and % operators
 } IntrinsicEntry;

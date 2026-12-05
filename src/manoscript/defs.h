@@ -167,7 +167,7 @@ typedef enum {
 
 typedef struct {
     ManoType *type;
-    size_t *size;
+    size_t size;
 } ArrayType;
 
 typedef struct {
@@ -179,6 +179,7 @@ struct ManoType {
     union {
         PrimitiveType primitive;
         PointerType pointer;
+        ArrayType array;
     };
 };
 

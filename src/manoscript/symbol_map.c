@@ -176,6 +176,13 @@ const char *symbol_get_map_const(SymbolMap *map, int num) {
 }
 
 const char *symbol_get_map_address(SymbolMap *map, const char *lvalue) {
+    for (size_t i = 0; i < map->address_map.size; i++) {
+        AddressEntry *entry = vector_at(&map->address_map, i);
+        if (strncmp(lvalue, entry->address, 3) == 0) {
+            return entry->label;
+        }
+    }
+
     AddressEntry entry = {
         .label = next_addr_label_sym(map),
         .address = lvalue,
@@ -265,40 +272,54 @@ static void scope_free(Scope *scope) {
 }
 
 static ManoType get_type(SymbolMap *map, int line, TypeAst *type) {
-    if (type->kind == TYPEAST_IDENTIFIER) {
-        StringSlice name = type->identifier.id->lexeme;
+    switch (type->kind) {
+        case TYPEAST_IDENTIFIER: {
+            StringSlice name = type->identifier.id->lexeme;
 
-        if (comp_str_slice(name, "i16")) {
-            return (ManoType) {
-                .kind = TYPE_PRIMITVE,
-                .primitive = PRIMITIVE_I16,
-            };
-        } else if (comp_str_slice(name, "u16")) {
-            return (ManoType) {
-                .kind = TYPE_PRIMITVE,
-                .primitive = PRIMITIVE_U16,
-            };
-        } else if (comp_str_slice(name, "bool")) {
-            return (ManoType) {
-                .kind = TYPE_PRIMITVE,
-                .primitive = PRIMITIVE_BOOL,
-            };
-        } else {
-            error(map, line, "unknown type %.*s", name.len, name.start);
-            return INVALID_TYPE;
-        }
-    } else if (type->kind == TYPEAST_POINTER) {
-        ManoType inner = get_type(map, line, type->pointer.ptr);
-        return (ManoType) {
-            .kind = TYPE_POINTER,
-            .pointer = {
-                .type = arena_alloc_type(&map->arena, sizeof(inner), &inner),
+            if (comp_str_slice(name, "i16")) {
+                return (ManoType) {
+                    .kind = TYPE_PRIMITVE,
+                    .primitive = PRIMITIVE_I16,
+                };
+            } else if (comp_str_slice(name, "u16")) {
+                return (ManoType) {
+                    .kind = TYPE_PRIMITVE,
+                    .primitive = PRIMITIVE_U16,
+                };
+            } else if (comp_str_slice(name, "bool")) {
+                return (ManoType) {
+                    .kind = TYPE_PRIMITVE,
+                    .primitive = PRIMITIVE_BOOL,
+                };
+            } else {
+                error(map, line, "unknown type %.*s", name.len, name.start);
+                return INVALID_TYPE;
             }
-        };
-    }
+        }
+        case TYPEAST_POINTER: {
+            ManoType inner = get_type(map, line, type->pointer.inner);
+            return (ManoType) {
+                .kind = TYPE_POINTER,
+                .pointer = {
+                    .type = arena_alloc_type(&map->arena, sizeof(inner), &inner),
+                }
+            };
+        }
+        case TYPEAST_ARRAY: {
+            ManoType inner = get_type(map, line, type->array.inner);
 
-    error(map, line, "unknown type %.*s", type->lexeme.len, type->lexeme.start);
-    return INVALID_TYPE;
+            return (ManoType) {
+                .kind = TYPE_ARRAY,
+                .array = {
+                    .type = arena_alloc_type(&map->arena, sizeof(inner), &inner),
+                    .size = type->array.size,
+                }
+            };
+        }
+        default:
+            error(map, line, "unknown type %.*s", type->lexeme.len, type->lexeme.start);
+            return INVALID_TYPE;
+    }
 }
 
 static bool comp_str_slice(StringSlice slice, const char *str) {
