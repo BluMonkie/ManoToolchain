@@ -38,6 +38,7 @@ static void emit_call_expr(CodegenState *state, CallExpr *expr);
 static void emit_index_expr(CodegenState *state, IndexExpr *expr);
 static void emit_property_expr(CodegenState *state, PropertyExpr *expr);
 static void emit_construct_expr_into(CodegenState *state, ConstructExpr *expr, const char *dest);
+static void emit_cast_expr(CodegenState *state, CastExpr *expr);
 
 static void emit_data_section(CodegenState *state);
 static void emit_var_data_section(CodegenState *state);
@@ -273,6 +274,9 @@ static void emit_expr_inst(CodegenState *state, Expr *expr) {
             break;
         case EXPR_PROPERTY:
             emit_property_expr(state, &expr->property);
+            break;
+        case EXPR_CAST:
+            emit_cast_expr(state, &expr->cast);
             break;
         case EXPR_CONSTRUCT:
             assert(0 && "Unreachable code!");
@@ -886,6 +890,38 @@ static void emit_property_expr(CodegenState *state, PropertyExpr *expr) {
     if (needs_cleanup) pop_temporary(state);
 }
 
+static void emit_cast_expr(CodegenState *state, CastExpr *expr) {
+    emit_expr_inst(state, expr->lhs);
+
+    if (expr->resolved_cast_to.kind == TYPE_PRIMITIVE && expr->resolved_cast_to.primitive == PRIMITIVE_BOOL) {
+        if (expr->lhs->type_info.kind == TYPE_PRIMITIVE && expr->lhs->type_info.primitive == PRIMITIVE_BOOL) {
+            return;
+        }
+
+        const char *true_c = symbol_get_map_const(state->symbols, 1);
+        const char *true_l = get_next_label_immediate(state);
+        const char *end_l = get_next_label(state);
+
+        emit(state, (ManoInst) {
+            .type = INST_REG_SZA
+        });
+        emit(state, (ManoInst) {
+            .type = INST_MEM_BUN,
+            .argument = true_l,
+        });
+        emit(state, (ManoInst) {
+            .type = INST_MEM_BUN,
+            .argument = end_l,
+        });
+        emit(state, (ManoInst) {
+            .type = INST_MEM_LDA,
+            .argument = true_c,
+            .label = true_l,
+        });
+        state->pending_label = end_l;
+    }
+}
+
 static void emit_construct_expr_into(CodegenState *state, ConstructExpr *expr, const char *dest) {
     for (size_t i = 0; i < expr->parameters.size; i++) {
         ConstructParameter *param = vector_at(&expr->parameters, i);
@@ -1075,6 +1111,7 @@ static bool get_address_of_expr(CodegenState *state, Expr *expr, const char **ou
         case EXPR_CONSTRUCT:
         case EXPR_BINARY:
         case EXPR_LITERAL:
+        case EXPR_CAST:
             assert(0 && "Unreachable code!");
         }
 

@@ -48,6 +48,7 @@ static const Keyword KEYWORDS[] = {
     {"while", TOKEN_WHILE},
     {"true", TOKEN_TRUE},
     {"false", TOKEN_FALSE},
+    {"as", TOKEN_AS},
 };
 
 LexerState lexer_new(const char *src) {

@@ -50,6 +50,7 @@ static const char *const TOKEN_TYPE_NAMES[] = {
     [TOKEN_WHILE] = "TOKEN_WHILE",
     [TOKEN_TRUE] = "TOKEN_TRUE",
     [TOKEN_FALSE] = "TOKEN_FALSE",
+    [TOKEN_AS] = "TOKEN_AS",
 
     // Punctuation
     [TOKEN_COMMA] = "TOKEN_COMMA",
@@ -380,6 +381,20 @@ static void print_expr(FILE *stream, Expr *expr, const char *prefix, bool last) 
                     print_expr(stream, param->value, val_prefix, true);
                 }
             }
+            break;
+        }
+
+        case EXPR_CAST: {
+            char type_buf[96];
+            format_type_ast(expr->cast.cast_to, type_buf, sizeof(type_buf));
+            snprintf(label, sizeof(label), "Cast: %s", type_buf);
+            print_node(stream, prefix, last, label);
+
+            char child_prefix[1024];
+            snprintf(child_prefix, sizeof(child_prefix),
+                "%s%s", prefix, last ? "    " : "|   ");
+
+            print_expr(stream, expr->cast.lhs, child_prefix, true);
             break;
         }
     }

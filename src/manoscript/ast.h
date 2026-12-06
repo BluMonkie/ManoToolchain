@@ -47,6 +47,7 @@ typedef enum {
     EXPR_INDEX,
     EXPR_PROPERTY,
     EXPR_CONSTRUCT,
+    EXPR_CAST,
 } ExprType;
 
 typedef struct Scope {
@@ -128,6 +129,12 @@ typedef struct {
     Expr *lhs;
 } IndexExpr;
 
+typedef struct {
+    Expr *lhs;
+    TypeAst *cast_to;
+    ManoType resolved_cast_to;
+} CastExpr;
+
 struct Expr {
     ExprType type;
     StringSlice lexeme;
@@ -143,6 +150,7 @@ struct Expr {
         IndexExpr index;
         PropertyExpr property;
         ConstructExpr construct;
+        CastExpr cast;
     };
 };
 

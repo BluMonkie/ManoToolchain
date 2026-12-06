@@ -23,7 +23,7 @@ static TypeAst parse_type(ParserState *state);
 static TypeAst parse_postfix_type(ParserState *state);
 static TypeAst parse_pointer_type(ParserState *state, TypeAst inner);
 static TypeAst parse_array_type(ParserState *state, TypeAst inner);
-static TypeAst parse_identifier_type(ParserState *state);
+static TypeAst parse_primary_type(ParserState *state);
 
 static Expr parse_expr(ParserState *state);
 static Expr parse_assignment(ParserState *state);
@@ -32,6 +32,7 @@ static Expr parse_bitwise_expr(ParserState *state);
 static Expr parse_shift_expr(ParserState *state);
 static Expr parse_term(ParserState *state);
 static Expr parse_factor(ParserState *state);
+static Expr parse_cast(ParserState *state);
 static Expr parse_unary(ParserState *state);
 static Expr parse_postfix(ParserState *state);
 static Expr parse_call(ParserState *state, Expr expr);
@@ -356,7 +357,7 @@ static TypeAst parse_type(ParserState *state) {
 }
 
 static TypeAst parse_postfix_type(ParserState *state) {
-    TypeAst type = parse_identifier_type(state);
+    TypeAst type = parse_primary_type(state);
 
     while (match(state, TOKEN_STAR) || match(state, TOKEN_LEFT_BRACKET)) {
         if (previous(state)->type == TOKEN_STAR) {
@@ -403,7 +404,14 @@ static TypeAst parse_array_type(ParserState *state, TypeAst inner) {
     };
 }
 
-static TypeAst parse_identifier_type(ParserState *state) {
+static TypeAst parse_primary_type(ParserState *state) {
+    if (match(state, TOKEN_LEFT_PAREN)) {
+        TypeAst inner = parse_type(state);
+        consume(state, TOKEN_RIGHT_PAREN);
+
+        return inner;
+    }
+
     bool builtin = match(state, TOKEN_AT);
     Token *id = consume(state, TOKEN_IDENTIFIER);
 
@@ -545,12 +553,12 @@ static Expr parse_term(ParserState *state) {
 }
 
 static Expr parse_factor(ParserState *state) {
-    Expr expr = parse_unary(state);
+    Expr expr = parse_cast(state);
 
     while (match(state, TOKEN_STAR) || match(state, TOKEN_SLASH) || match(state, TOKEN_PERCENT)) {
         Token *tok = previous(state);
         
-        Expr right = parse_unary(state);
+        Expr right = parse_cast(state);
 
         expr = (Expr) {
             .type = EXPR_BINARY,
@@ -567,6 +575,28 @@ static Expr parse_factor(ParserState *state) {
         };
     }
     
+    return expr;
+}
+
+static Expr parse_cast(ParserState *state) {
+    Expr expr = parse_unary(state);
+
+    while (match(state, TOKEN_AS)) {
+        TypeAst cast_to = parse_type(state);
+        
+        expr = (Expr) {
+            .type = EXPR_CAST,
+            .lexeme = {
+                .start = expr.lexeme.start,
+                .len = previous(state)->lexeme.start - expr.lexeme.start + previous(state)->lexeme.len,
+            },
+            .cast = {
+                .lhs = arena_alloc_type(&state->arena, sizeof(expr), &expr),
+                .cast_to = arena_alloc_type(&state->arena, sizeof(cast_to), &cast_to),
+            }
+        };
+    }
+
     return expr;
 }
 

@@ -94,3 +94,5 @@ const char *symbol_get_map_address(SymbolMap *state, const char *lvalue);
 
 void symbol_push_scope(SymbolMap *map);
 void symbol_pop_scope(SymbolMap *map);
+
+ManoType get_type(SymbolMap *map, int line, TypeAst *type);

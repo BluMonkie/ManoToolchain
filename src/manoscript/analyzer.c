@@ -30,6 +30,7 @@ static ManoType analyze_call_expr(AnalyzerState *state, CallExpr *expr, Expr *pa
 static ManoType analyze_index_expr(AnalyzerState *state, IndexExpr *expr);
 static ManoType analyze_property_expr(AnalyzerState *state, PropertyExpr *expr);
 static ManoType analyze_construct_expr(AnalyzerState *state, ConstructExpr *expr);
+static ManoType analyze_cast_expr(AnalyzerState *state, CastExpr *expr);
 static ManoType analyze_binary_expr(AnalyzerState *state, BinaryExpr *expr);
 
 static bool match_type(ManoType t1, ManoType t2);
@@ -293,6 +294,9 @@ static ManoType analyze_expr(AnalyzerState *state, Expr *expr) {
         case EXPR_CONSTRUCT:
             error(state, expr->lexeme.line, "can't create %.*s, struct literal can only be used in initialization, assignment, or call arguments", expr->construct.id->lexeme.len, expr->construct.id->lexeme.start);
             type = INVALID_TYPE;
+            break;
+        case EXPR_CAST:
+            type = analyze_cast_expr(state, &expr->cast);
             break;
         case EXPR_BINARY:
             type = analyze_binary_expr(state, &expr->binary);
@@ -572,6 +576,32 @@ static ManoType analyze_construct_expr(AnalyzerState *state, ConstructExpr *expr
             .struct_sym = sym,
         }
     };
+}
+
+static ManoType analyze_cast_expr(AnalyzerState *state, CastExpr *expr) {
+    ManoType t1 = analyze_expr(state, expr->lhs);
+    ManoType t2 = get_type(state->symbols, expr->cast_to->lexeme.line, expr->cast_to);
+
+    if (t1.kind == TYPE_INVALID || t2.kind == TYPE_INVALID) {
+        return INVALID_TYPE;
+    }
+
+    expr->resolved_cast_to = t2;
+
+    if (t1.kind == TYPE_PRIMITIVE && t2.kind == TYPE_PRIMITIVE) {
+        return t2;
+    }
+
+    if (t1.kind == TYPE_POINTER && t2.kind == TYPE_POINTER) {
+        return t2;
+    }
+
+    if ((t1.kind == TYPE_POINTER && t2.kind == TYPE_PRIMITIVE) || (t2.kind == TYPE_POINTER && t1.kind == TYPE_PRIMITIVE)) {
+        return t2;
+    }
+
+    error(state, expr->cast_to->lexeme.line, "no suitable conversion exists from %s to %s", get_type_name(state, t1), get_type_name(state, t2));
+    return INVALID_TYPE;
 }
 
 static ManoType analyze_binary_expr(AnalyzerState *state, BinaryExpr *expr) {
