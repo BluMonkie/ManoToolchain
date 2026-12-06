@@ -1,3 +1,4 @@
+#include <assert.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -19,6 +20,7 @@ static const char *next_addr_label_sym(SymbolMap *map);
 static char get_base36_char(unsigned int i);
 
 static ManoType get_type(SymbolMap *map, int line, TypeAst *type);
+static size_t get_type_size(ManoType type);
 static bool comp_str_slice(StringSlice slice, const char *str);
 static void error(SymbolMap *map, int line, const char *msg, ...);
 
@@ -109,6 +111,29 @@ bool symbol_define_function(SymbolMap *map, FunDeclStmt *fun, bool is_builtin) {
     }
     
     map->fun_count++;
+    return true;
+}
+
+bool symbol_define_struct(SymbolMap *map, StructDeclStmt *str, bool is_builtin) {
+    Symbol *sym = symbol_define_symbol(map, str->identifier->lexeme, SYMBOL_STRUCT, is_builtin);
+    if (sym == nullptr) {
+        return false;
+    }
+
+    // TODO: allow self referencing types
+    for (size_t i = 0; i < str->fields.size; i++) {
+        StructField *field = vector_at(&str->fields, i);
+
+        field->resolved_type = get_type(map, field->identifier->lexeme.line, field->type_ast);
+
+        StructField *prev = (i == 0) ? nullptr : vector_at(&str->fields, i - 1);
+
+        field->offset = prev == nullptr ? 0 : prev->offset + get_type_size(prev->resolved_type);
+    }
+
+    sym->str.stmt = str;
+    sym->str.fields = str->fields;
+
     return true;
 }
 
@@ -279,22 +304,33 @@ static ManoType get_type(SymbolMap *map, int line, TypeAst *type) {
 
             if (comp_str_slice(name, "i16")) {
                 return (ManoType) {
-                    .kind = TYPE_PRIMITVE,
+                    .kind = TYPE_PRIMITIVE,
                     .primitive = PRIMITIVE_I16,
                 };
             } else if (comp_str_slice(name, "u16")) {
                 return (ManoType) {
-                    .kind = TYPE_PRIMITVE,
+                    .kind = TYPE_PRIMITIVE,
                     .primitive = PRIMITIVE_U16,
                 };
             } else if (comp_str_slice(name, "bool")) {
                 return (ManoType) {
-                    .kind = TYPE_PRIMITVE,
+                    .kind = TYPE_PRIMITIVE,
                     .primitive = PRIMITIVE_BOOL,
                 };
             } else {
-                error(map, line, "unknown type %.*s", name.len, name.start);
-                return INVALID_TYPE;
+                Symbol *sym = symbol_get_symbol(map, name, type->identifier.builtin);
+
+                if (sym == nullptr) {
+                    error(map, type->lexeme.line, "type %.*s not found in scope", type->lexeme.len, type->lexeme.start);
+                    return INVALID_TYPE;
+                }
+
+                return (ManoType) {
+                    .kind = TYPE_STRUCT,
+                    .str = {
+                        .struct_sym = sym,
+                    },
+                };
             }
         }
         case TYPEAST_POINTER: {
@@ -321,6 +357,26 @@ static ManoType get_type(SymbolMap *map, int line, TypeAst *type) {
             error(map, line, "unknown type %.*s", type->lexeme.len, type->lexeme.start);
             return INVALID_TYPE;
     }
+}
+
+static size_t get_type_size(ManoType type) {
+    switch (type.kind) {
+        case TYPE_PRIMITIVE:
+        case TYPE_POINTER:
+            return 1;
+        case TYPE_ARRAY:
+            return type.array.size * get_type_size(*type.array.type);
+        case TYPE_STRUCT: {
+            Vector fields = type.str.struct_sym->str.fields;
+            if (fields.size == 0) return 0;
+            StructField *last = vector_at(&fields, fields.size - 1);
+            return last->offset + get_type_size(last->resolved_type);
+        }
+        case TYPE_INVALID:
+        case TYPE_VOID:
+            assert(0 && "Unreachable code!");
+        }
+    assert(0 && "Unreachable code!");
 }
 
 static bool comp_str_slice(StringSlice slice, const char *str) {

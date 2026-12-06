@@ -4,8 +4,6 @@
 #include "common/vector.h"
 #include <stddef.h>
 
-typedef struct Symbol Symbol;
-
 typedef struct TypeAst TypeAst;
 
 typedef enum {
@@ -16,6 +14,7 @@ typedef enum {
 
 typedef struct {
     Token *id;
+    bool builtin;
 } TypeAstIdentifier;
 
 typedef struct {
@@ -46,6 +45,8 @@ typedef enum {
     EXPR_LITERAL,
     EXPR_CALL,
     EXPR_INDEX,
+    EXPR_PROPERTY,
+    EXPR_CONSTRUCT,
 } ExprType;
 
 typedef struct Scope {
@@ -101,6 +102,27 @@ typedef struct {
     Vector arguments;
 } CallExpr;
 
+typedef struct StructField StructField;
+
+typedef struct {
+    Expr *lhs;
+    Token *identifier;
+    StructField *field;
+} PropertyExpr;
+
+typedef struct {
+    Token *id;
+    Expr *value;
+    StructField *field;
+} ConstructParameter;
+
+typedef struct {
+    Token *id;
+    Symbol *sym;
+    Vector parameters;
+    bool builtin;
+} ConstructExpr;
+
 typedef struct {
     Expr *idx;
     Expr *lhs;
@@ -119,6 +141,8 @@ struct Expr {
         AssignmentExpr assignment;
         CallExpr call;
         IndexExpr index;
+        PropertyExpr property;
+        ConstructExpr construct;
     };
 };
 
@@ -127,6 +151,7 @@ typedef struct Stmt Stmt;
 typedef enum {
     STMT_VARDECL,
     STMT_FUNDECL,
+    STMT_STRUCTDECL,
     STMT_EXPRESSION,
     STMT_BLOCK,
     STMT_IF,
@@ -142,6 +167,18 @@ typedef struct {
     Expr *initializer;
     Symbol *sym;
 } VarDeclStmt;
+
+struct StructField {
+    Token *identifier;
+    TypeAst *type_ast;
+    ManoType resolved_type;
+    size_t offset;
+};
+
+typedef struct {
+    Token *identifier;
+    Vector fields;
+} StructDeclStmt;
 
 typedef struct {
     Expr *expr;
@@ -180,6 +217,7 @@ struct Stmt {
     union {
         VarDeclStmt var_decl;
         FunDeclStmt fun_decl;
+        StructDeclStmt struct_decl;
         ExprStmt expr;
         BlockStmt block;
         IfStmt if_stmt;

@@ -41,6 +41,7 @@ typedef struct {
 static const Keyword KEYWORDS[] = {
     {"var", TOKEN_VAR},
     {"fun", TOKEN_FUN},
+    {"struct", TOKEN_STRUCT},
     {"asm", TOKEN_ASM},
     {"if", TOKEN_IF},
     {"else", TOKEN_ELSE},
@@ -152,6 +153,9 @@ static void scan_token(LexerState *state) {
             break;
         case ',':
             add_token(state, TOKEN_COMMA);
+            break;
+        case '.':
+            add_token(state, TOKEN_DOT);
             break;
         case ':':
             add_token(state, TOKEN_COLON);

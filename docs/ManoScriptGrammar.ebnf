@@ -1,12 +1,13 @@
 program = { decl | stmt } ;
 
-decl = vardecl | fundecl;
-vardecl = "var" , IDENTIFIER , ":" , type , [ "=" , expr] , ";" ;
-fundecl = "fun" , IDENTIFIER , "(" , [ IDENTIFIER , ":", type ] , { "," , IDENTIFIER , ":", type } , ")" , [ "->" , IDENTIFIER , ":" , type ] , block ; 
-
+decl = var_decl | fun_decl;
+var_decl = "var" , IDENTIFIER , ":" , type , [ "=" , expr] , ";" ;
+fun_decl = "fun" , IDENTIFIER , "(" , [ IDENTIFIER , ":", type ] , { "," , IDENTIFIER , ":", type } , ")" , [ "->" , IDENTIFIER , ":" , type ] , block ; 
+struct_decl = "struct" , IDENTIFIER , "{", [ struct_field , { "," , struct_field} ] , "}" ;
+struct_field = IDENTIFIER , ":" , type , ";" ;
 stmt = asm | block | if_stmt | while_stmt | expr_stmt ;
 asm = "asm" , "{" , { ASM_INST } , "}" ;
-block = "{" , { stmt | vardecl } , "}" ;
+block = "{" , { stmt | var_decl } , "}" ;
 if_stmt = "if" , expr , block , [ "else" , ( block | if_stmt ) ] ;
 while_stmt = "while" , expr , block ;
 expr_stmt = expr , ";" ;
@@ -19,6 +20,6 @@ shift = term , { ( "<<" | ">>" ) , term } ;
 term = factor , { ( "+" | "-" ) , factor } ;
 factor = unary , { ( "*" | "/" | "%") , unary } ;
 unary = ( "+" | "-" | "~" | "*" | "&" ) , unary | postfix ;
-postfix = primary , { ( "(" , [ expr , { "," , expr } ] , ")" ) | ( "[" , expr , "]" ) } ;
-primary = "(" , expr , ")" | LITERAL | [ "@" ] , IDENTIFIER ;
+postfix = primary , { ( "(" , [ expr , { "," , expr } ] , ")" ) | ( "[" , expr , "]" ) | ("." , IDENTIFIER ) } ;
+primary = "(" , expr , ")" | LITERAL | [ "@" ] , IDENTIFIER , ( IDENTIFIER , "{" , "}" );
 type = [ "@" ] , IDENTIFIER , { ( "*" | ( "[" , NUMBER , "]" ) ) } ;

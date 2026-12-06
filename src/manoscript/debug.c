@@ -43,6 +43,7 @@ static const char *const TOKEN_TYPE_NAMES[] = {
     // Keywords
     [TOKEN_VAR] = "TOKEN_VAR",
     [TOKEN_FUN] = "TOKEN_FUN",
+    [TOKEN_STRUCT] = "TOKEN_STRUCT",
     [TOKEN_ASM] = "TOKEN_ASM",
     [TOKEN_IF] = "TOKEN_IF",
     [TOKEN_ELSE] = "TOKEN_ELSE",
@@ -52,6 +53,7 @@ static const char *const TOKEN_TYPE_NAMES[] = {
 
     // Punctuation
     [TOKEN_COMMA] = "TOKEN_COMMA",
+    [TOKEN_DOT] = "TOKEN_DOT",
     [TOKEN_COLON] = "TOKEN_COLON",
     [TOKEN_SEMICOLON] = "TOKEN_SEMICOLON",
     [TOKEN_LEFT_PAREN] = "TOKEN_LEFT_PAREN",
@@ -126,7 +128,8 @@ static void format_type_ast(TypeAst *type, char *buf, size_t buf_size) {
     switch (type->kind) {
         case TYPEAST_IDENTIFIER:
             if (type->identifier.id) {
-                snprintf(buf, buf_size, "%.*s",
+                snprintf(buf, buf_size, "%s%.*s",
+                    type->identifier.builtin ? "@" : "",
                     (int)type->identifier.id->lexeme.len,
                     type->identifier.id->lexeme.start);
             } else {
@@ -321,6 +324,64 @@ static void print_expr(FILE *stream, Expr *expr, const char *prefix, bool last) 
             }
             break;
         }
+
+        case EXPR_PROPERTY: {
+            if (expr->property.identifier) {
+                snprintf(label, sizeof(label), "Property: .%.*s",
+                    (int)expr->property.identifier->lexeme.len,
+                    expr->property.identifier->lexeme.start);
+            } else {
+                snprintf(label, sizeof(label), "Property: .<null>");
+            }
+
+            print_node(stream, prefix, last, label);
+
+            char child_prefix[1024];
+            snprintf(child_prefix, sizeof(child_prefix),
+                "%s%s", prefix, last ? "    " : "|   ");
+
+            print_expr(stream, expr->property.lhs, child_prefix, true);
+            break;
+        }
+
+        case EXPR_CONSTRUCT: {
+            if (expr->construct.id) {
+                snprintf(label, sizeof(label), "Construct: %s%.*s",
+                    expr->construct.builtin ? "@" : "",
+                    (int)expr->construct.id->lexeme.len,
+                    expr->construct.id->lexeme.start);
+            } else {
+                snprintf(label, sizeof(label), "Construct: <null>");
+            }
+
+            print_node(stream, prefix, last, label);
+
+            if (expr->construct.parameters.size > 0) {
+                char child_prefix[1024];
+                snprintf(child_prefix, sizeof(child_prefix),
+                    "%s%s", prefix, last ? "    " : "|   ");
+
+                for (size_t i = 0; i < expr->construct.parameters.size; i++) {
+                    ConstructParameter *param = vector_at(&expr->construct.parameters, i);
+                    bool is_last = (i == expr->construct.parameters.size - 1);
+
+                    char field_label[128];
+                    if (param->id) {
+                        snprintf(field_label, sizeof(field_label), "%.*s",
+                            (int)param->id->lexeme.len, param->id->lexeme.start);
+                    } else {
+                        snprintf(field_label, sizeof(field_label), "<null>");
+                    }
+                    print_node(stream, child_prefix, is_last, field_label);
+
+                    char val_prefix[2048];
+                    snprintf(val_prefix, sizeof(val_prefix),
+                        "%s%s", child_prefix, is_last ? "    " : "|   ");
+                    print_expr(stream, param->value, val_prefix, true);
+                }
+            }
+            break;
+        }
     }
 }
 
@@ -440,6 +501,46 @@ static void print_stmt(FILE *stream, Stmt *stmt, const char *prefix, bool last) 
                 print_node(stream, child_prefix, true, "Body: <null>");
             }
 
+            break;
+        }
+
+        case STMT_STRUCTDECL: {
+            snprintf(label, sizeof(label), "StructDecl");
+            print_node(stream, prefix, last, label);
+
+            char child_prefix[1024];
+            snprintf(child_prefix, sizeof(child_prefix),
+                "%s%s", prefix, last ? "    " : "|   ");
+
+            bool has_fields = stmt->struct_decl.fields.size > 0;
+            char value[256];
+            if (stmt->struct_decl.identifier) {
+                Token *id = stmt->struct_decl.identifier;
+                snprintf(value, sizeof(value),
+                    "Identifier: %.*s",
+                    (int)id->lexeme.len, id->lexeme.start);
+            } else {
+                snprintf(value, sizeof(value), "Identifier: <null>");
+            }
+            print_node(stream, child_prefix, !has_fields, value);
+
+            if (has_fields) {
+                print_node(stream, child_prefix, true, "Fields");
+                char fields_prefix[2048];
+                snprintf(fields_prefix, sizeof(fields_prefix), "%s    ", child_prefix);
+
+                for (size_t i = 0; i < stmt->struct_decl.fields.size; i++) {
+                    StructField *field = vector_at(&stmt->struct_decl.fields, i);
+                    char type_buf[192];
+                    format_type_ast(field->type_ast, type_buf, sizeof(type_buf));
+                    char f_buf[256];
+                    snprintf(f_buf, sizeof(f_buf), "%.*s: %s",
+                        field->identifier ? (int)field->identifier->lexeme.len : 6,
+                        field->identifier ? field->identifier->lexeme.start : "<null>",
+                        type_buf);
+                    print_node(stream, fields_prefix, i == stmt->struct_decl.fields.size - 1, f_buf);
+                }
+            }
             break;
         }
 

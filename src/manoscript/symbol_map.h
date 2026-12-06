@@ -16,6 +16,7 @@ typedef struct Scope {
 typedef enum {
     SYMBOL_VAR,
     SYMBOL_FUN,
+    SYMBOL_STRUCT,
 } SymbolKind;
 
 typedef struct {
@@ -29,6 +30,11 @@ typedef struct {
     Symbol *return_sym;
 } SymbolFun;
 
+typedef struct {
+    StructDeclStmt *stmt;
+    Vector fields;
+} SymbolStruct;
+
 struct Symbol {
     StringSlice sym_name;
     const char *mangled;
@@ -37,6 +43,7 @@ struct Symbol {
     union {
         SymbolVar var;
         SymbolFun fun;
+        SymbolStruct str;
     };
 };
 
@@ -76,6 +83,7 @@ void symbol_map_free(SymbolMap* map);
 
 bool symbol_define_var(SymbolMap *map, VarDeclStmt *var, bool is_builtin);
 bool symbol_define_function(SymbolMap *map, FunDeclStmt *fun, bool is_builtin);
+bool symbol_define_struct(SymbolMap *map, StructDeclStmt *str, bool is_builtin);
 bool symbol_exists(SymbolMap *map, StringSlice str, bool is_builtin);
 bool symbol_exists_in_current_scope(SymbolMap *map, StringSlice str, bool is_builtin);
 Symbol *symbol_get_symbol_in_current_scope(SymbolMap *map, StringSlice str, bool is_builtin);

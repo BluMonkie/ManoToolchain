@@ -4,6 +4,8 @@
 #include <stdint.h>
 #include <stdbool.h>
 
+typedef struct Symbol Symbol;
+
 typedef struct {
     const char *start;
     size_t len;
@@ -31,11 +33,11 @@ typedef enum {
     TOKEN_IDENTIFIER, TOKEN_NUMBER,
     
     // Keywords
-    TOKEN_VAR, TOKEN_FUN, TOKEN_ASM, TOKEN_IF, TOKEN_ELSE, TOKEN_WHILE,
+    TOKEN_VAR, TOKEN_FUN, TOKEN_STRUCT, TOKEN_ASM, TOKEN_IF, TOKEN_ELSE, TOKEN_WHILE,
     TOKEN_TRUE, TOKEN_FALSE,
     
     // Punctuation
-    TOKEN_COMMA,
+    TOKEN_COMMA, TOKEN_DOT,
     TOKEN_COLON, TOKEN_SEMICOLON,
     TOKEN_LEFT_PAREN, TOKEN_RIGHT_PAREN,
     TOKEN_LEFT_BRACE, TOKEN_RIGHT_BRACE,
@@ -77,6 +79,7 @@ static inline const char *token_type_lexeme(TokenType type) {
         [TOKEN_LESS_LESS]     = "<<",
         [TOKEN_GREATER_GREATER]= ">>",
         [TOKEN_COMMA]         = ",",
+        [TOKEN_DOT]           = ".",
         [TOKEN_ARROW]         = "->",
 
         [TOKEN_AT]            = "@",
@@ -86,6 +89,7 @@ static inline const char *token_type_lexeme(TokenType type) {
 
         [TOKEN_VAR]           = "var",
         [TOKEN_FUN]           = "fun",
+        [TOKEN_STRUCT]        = "struct",
         [TOKEN_ASM]           = "asm",
         [TOKEN_IF]            = "if",
         [TOKEN_ELSE]          = "else",
@@ -161,9 +165,10 @@ typedef struct ManoType ManoType;
 
 typedef enum {
     TYPE_VOID,
-    TYPE_PRIMITVE,
+    TYPE_PRIMITIVE,
     TYPE_ARRAY,
     TYPE_POINTER,
+    TYPE_STRUCT,
     TYPE_INVALID,
 } ManoTypeKind;
 
@@ -180,12 +185,17 @@ typedef struct {
     ManoType *type;
 } PointerType;
 
+typedef struct {
+    Symbol *struct_sym;
+} StructType;
+
 struct ManoType {
     ManoTypeKind kind;
     union {
         PrimitiveType primitive;
         PointerType pointer;
         ArrayType array;
+        StructType str;
     };
 };
 

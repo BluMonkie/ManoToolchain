@@ -12,6 +12,7 @@
 static Stmt parse_decl(ParserState *state);
 static Stmt parse_vardecl(ParserState *state);
 static Stmt parse_fundecl(ParserState *state);
+static Stmt parse_structdecl(ParserState *state);
 static Stmt parse_statement(ParserState *state);
 static Stmt parse_asm(ParserState *state);
 static Stmt parse_block(ParserState *state);
@@ -35,6 +36,7 @@ static Expr parse_unary(ParserState *state);
 static Expr parse_postfix(ParserState *state);
 static Expr parse_call(ParserState *state, Expr expr);
 static Expr parse_index(ParserState *state, Expr expr);
+static Expr parse_property(ParserState *state, Expr expr);
 static Expr parse_primary(ParserState *state);
 
 static Token *advance(ParserState *state);
@@ -92,6 +94,8 @@ static Stmt parse_decl(ParserState *state) {
         return parse_vardecl(state);
     } else if (match(state, TOKEN_FUN)) {
         return parse_fundecl(state);
+    } else if (match(state, TOKEN_STRUCT)) {
+        return parse_structdecl(state);
     } else {
         return parse_statement(state);
     }
@@ -127,6 +131,41 @@ static Stmt parse_vardecl(ParserState *state) {
         }
     };
     return stmt;
+}
+
+static Stmt parse_structdecl(ParserState *state) {
+    Token *struct_tok = previous(state);
+    Token *id = consume(state, TOKEN_IDENTIFIER);
+    consume(state, TOKEN_LEFT_BRACE);
+
+    Vector fields = vector_new(sizeof(StructField));
+
+    while (!is_at_end(state) && !match(state, TOKEN_RIGHT_BRACE)) {
+        Token *id = consume(state, TOKEN_IDENTIFIER);
+        
+        consume(state, TOKEN_COLON);
+        TypeAst type = parse_type(state);
+        TypeAst *type_ptr = arena_alloc_type(&state->arena, sizeof(type), &type);
+
+        vector_push(&fields, &(StructField) {
+            .identifier = id,
+            .type_ast = type_ptr,
+        });
+
+        match(state, TOKEN_COMMA);
+    }
+
+    if (is_at_end(state) && previous(state)->type != TOKEN_RIGHT_BRACE) {
+        error(state, struct_tok->lexeme.line, "no matching '}' to close struct %.*s, expected '}' got EOF", id->lexeme.len, id->lexeme.start);
+    }
+
+    return (Stmt) {
+        .type = STMT_STRUCTDECL,
+        .struct_decl = {
+            .identifier = id,
+            .fields = fields,
+        }
+    };
 }
 
 static Stmt parse_fundecl(ParserState *state) {
@@ -365,12 +404,14 @@ static TypeAst parse_array_type(ParserState *state, TypeAst inner) {
 }
 
 static TypeAst parse_identifier_type(ParserState *state) {
+    bool builtin = match(state, TOKEN_AT);
     Token *id = consume(state, TOKEN_IDENTIFIER);
 
     return (TypeAst) {
         .kind = TYPEAST_IDENTIFIER,
         .identifier = {
-            .id = id
+            .id = id,
+            .builtin = builtin,
         },
         .lexeme = id->lexeme,
     };
@@ -555,11 +596,13 @@ static Expr parse_unary(ParserState *state) {
 static Expr parse_postfix(ParserState *state) {
     Expr prim = parse_primary(state);
 
-    while (match(state, TOKEN_LEFT_PAREN) || match(state, TOKEN_LEFT_BRACKET)) {
+    while (match(state, TOKEN_LEFT_PAREN) || match(state, TOKEN_LEFT_BRACKET) || match(state, TOKEN_DOT)) {
         if (previous(state)->type == TOKEN_LEFT_PAREN) {
             prim = parse_call(state, prim);
-        } else {
+        } else if (previous(state)->type == TOKEN_LEFT_BRACKET) {
             prim = parse_index(state, prim);
+        } else {
+            prim = parse_property(state, prim);
         }
     }
 
@@ -610,6 +653,23 @@ static Expr parse_index(ParserState *state, Expr expr) {
     };
 }
 
+static Expr parse_property(ParserState *state, Expr expr) {
+    Token *id = consume(state, TOKEN_IDENTIFIER);
+
+    return (Expr) {
+        .type = EXPR_PROPERTY,
+        .lexeme = {
+            .start = expr.lexeme.start,
+            .len = previous(state)->lexeme.start - expr.lexeme.start + previous(state)->lexeme.len,
+            .line = expr.lexeme.line,
+        },
+        .property = {
+            .lhs = arena_alloc_type(&state->arena, sizeof(expr), &expr),
+            .identifier = id,
+        }
+    };
+}
+
 static Expr parse_primary(ParserState *state) {
     if (match(state, TOKEN_LEFT_PAREN)) {
         Token *tok = previous(state);
@@ -638,13 +698,44 @@ static Expr parse_primary(ParserState *state) {
 
         Token *id = previous(state);
 
-        return (Expr) {
-            .type = EXPR_IDENTIFIER,
-            .lexeme = id->lexeme,
-            .identifier = {
+        if (!match(state, TOKEN_LEFT_BRACE)) {
+            // Identifier expression;
+            return (Expr) {
+                .type = EXPR_IDENTIFIER,
+                .lexeme = id->lexeme,
+                .identifier = {
+                    .id = id,
+                    .builtin = builtin,
+                }
+            };
+        }
+
+        // construct expression
+        Vector params = vector_new(sizeof(ConstructParameter));
+
+        while (!is_at_end(state) && !match(state, TOKEN_RIGHT_BRACE)) {
+            Token *id = consume(state, TOKEN_IDENTIFIER);
+            consume(state, TOKEN_EQUAL);
+            Expr val = parse_expr(state);
+            match(state, TOKEN_COMMA);
+
+            vector_push(&params, &(ConstructParameter) {
                 .id = id,
+                .value = arena_alloc_type(&state->arena, sizeof(val), &val),
+            });
+        }
+
+        if (is_at_end(state) && previous(state)->type != TOKEN_RIGHT_BRACE) {
+            error(state, id->lexeme.line, "no matching '}' to close struct constructor %.*s, expected '}' got EOF", id->lexeme.len, id->lexeme.start);
+        }
+
+        return (Expr) {
+            .type = EXPR_CONSTRUCT,
+            .construct = {
+                .id = id,
+                .parameters = params,
                 .builtin = builtin,
-            }
+            },
         };
     } else if (match(state, TOKEN_NUMBER)) {
         Token *prev = previous(state);

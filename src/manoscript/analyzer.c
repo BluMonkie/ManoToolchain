@@ -13,6 +13,7 @@
 
 static void analyze_stmt(AnalyzerState *state, Stmt *stmt);
 static void analyze_var_decl(AnalyzerState *state, VarDeclStmt *stmt);
+static void analyze_struct_decl(AnalyzerState *state, StructDeclStmt *stmt);
 static void analyze_fun_decl(AnalyzerState *state, FunDeclStmt *stmt);
 static void analyze_asm(AnalyzerState *state, AsmStmt *stmt);
 static void analyze_if(AnalyzerState *state, IfStmt *stmt);
@@ -27,6 +28,8 @@ static ManoType analyze_identifier_expr(AnalyzerState *state, IdentifierExpr *ex
 static ManoType analyze_assignment_expr(AnalyzerState *state, AssignmentExpr *expr);
 static ManoType analyze_call_expr(AnalyzerState *state, CallExpr *expr);
 static ManoType analyze_index_expr(AnalyzerState *state, IndexExpr *expr);
+static ManoType analyze_property_expr(AnalyzerState *state, PropertyExpr *expr);
+static ManoType analyze_construct_expr(AnalyzerState *state, ConstructExpr *expr);
 static ManoType analyze_binary_expr(AnalyzerState *state, BinaryExpr *expr);
 
 static bool match_type(ManoType t1, ManoType t2);
@@ -95,6 +98,9 @@ static void analyze_stmt(AnalyzerState *state, Stmt *stmt) {
         case STMT_FUNDECL:
             analyze_fun_decl(state, &stmt->fun_decl);
             break;
+        case STMT_STRUCTDECL:
+            analyze_struct_decl(state, &stmt->struct_decl);
+            break;
         case STMT_ASM:
             analyze_asm(state, &stmt->asm);
             break;
@@ -119,14 +125,17 @@ static void analyze_var_decl(AnalyzerState *state, VarDeclStmt *stmt) {
     StringSlice name = stmt->identifier->lexeme;
 
     if (symbol_exists_in_current_scope(state->symbols, name, state->is_builtin)) {
-        error(state, stmt->identifier->lexeme.line, "variable '%.*s' already defined in scope, previous definition at line %d", name.len, name.start, symbol_get_symbol(state->symbols, name, state->is_builtin)->var.stmt->identifier->lexeme.line);
+        error(state, stmt->identifier->lexeme.line, "'%.*s' already defined in scope, previous definition at line %d", name.len, name.start, symbol_get_symbol(state->symbols, name, state->is_builtin)->var.stmt->identifier->lexeme.line);
         return;
     }
     symbol_define_var(state->symbols, stmt, state->is_builtin);
     Symbol *sym = symbol_get_symbol(state->symbols, stmt->identifier->lexeme, state->is_builtin);
     if (stmt->initializer != nullptr) {
-        ManoType expr_type = analyze_expr(state, stmt->initializer);
-        
+        ManoType expr_type = stmt->initializer->type == EXPR_CONSTRUCT ? analyze_construct_expr(state, &stmt->initializer->construct) :analyze_expr(state, stmt->initializer);
+        if (stmt->initializer->type == EXPR_CONSTRUCT) {
+            stmt->initializer->type_info = expr_type;
+        }
+
         if (expr_type.kind == TYPE_INVALID) return;
         if (!match_type(expr_type, symbol_get_symbol(state->symbols, stmt->identifier->lexeme, state->is_builtin)->var.type)) {
             error(state, stmt->identifier->lexeme.line, "type mismatch, expected %s, but expression evaluated to %s", get_type_name(state, sym->var.type), get_type_name(state, expr_type));
@@ -136,11 +145,22 @@ static void analyze_var_decl(AnalyzerState *state, VarDeclStmt *stmt) {
     stmt->sym = symbol_get_symbol(state->symbols, stmt->identifier->lexeme, state->is_builtin);
 }
 
+static void analyze_struct_decl(AnalyzerState *state, StructDeclStmt *stmt) {
+    StringSlice name = stmt->identifier->lexeme;
+
+    if (symbol_exists_in_current_scope(state->symbols, name, state->is_builtin)) {
+        error(state, stmt->identifier->lexeme.line, "'%.*s' already defined in scope, previous definition at line %d", name.len, name.start, symbol_get_symbol(state->symbols, name, state->is_builtin)->var.stmt->identifier->lexeme.line);
+        return;
+    }
+
+    symbol_define_struct(state->symbols, stmt, state->is_builtin);
+}
+
 static void analyze_fun_decl(AnalyzerState *state, FunDeclStmt *stmt) {
     StringSlice name = stmt->identifier->lexeme;
 
     if (symbol_exists_in_current_scope(state->symbols, name, state->is_builtin)) {
-        error(state, stmt->identifier->lexeme.line, "function '%.*s' already defined in scope, previous definition at line %d", name.len, name.start, symbol_get_symbol(state->symbols, name, state->is_builtin)->fun.stmt->identifier->lexeme.line);
+        error(state, stmt->identifier->lexeme.line, "'%.*s' already defined in scope, previous definition at line %d", name.len, name.start, symbol_get_symbol(state->symbols, name, state->is_builtin)->fun.stmt->identifier->lexeme.line);
         return;
     }
     symbol_define_function(state->symbols, stmt, state->is_builtin);
@@ -222,7 +242,7 @@ static void analyze_asm(AnalyzerState *state, AsmStmt *stmt) {
 
 static void analyze_if(AnalyzerState *state, IfStmt *stmt) {
     ManoType t1 = analyze_expr(state, stmt->condition);
-    if (t1.kind != TYPE_PRIMITVE || (t1.primitive != PRIMITIVE_BOOL && t1.primitive != PRIMITIVE_I16 && t1.primitive != PRIMITIVE_U16)) {
+    if (t1.kind != TYPE_PRIMITIVE || (t1.primitive != PRIMITIVE_BOOL && t1.primitive != PRIMITIVE_I16 && t1.primitive != PRIMITIVE_U16)) {
         // TODO: pass the correct line
         error(state, 0, "if statement condition type mismatch, expected bool, i16 or u16, got %s", get_type_name(state, t1));
     }
@@ -235,7 +255,7 @@ static void analyze_if(AnalyzerState *state, IfStmt *stmt) {
 
 static void analyze_while(AnalyzerState *state, WhileStmt *stmt) {
     ManoType t1 = analyze_expr(state, stmt->condition);
-    if (t1.kind != TYPE_PRIMITVE || (t1.primitive != PRIMITIVE_BOOL && t1.primitive != PRIMITIVE_I16 && t1.primitive != PRIMITIVE_U16)) {
+    if (t1.kind != TYPE_PRIMITIVE || (t1.primitive != PRIMITIVE_BOOL && t1.primitive != PRIMITIVE_I16 && t1.primitive != PRIMITIVE_U16)) {
         // TODO: pass the correct line
         error(state, 0, "while statement condition type mismatch, expected bool, i16 or u16, got %s", get_type_name(state, t1));
     }
@@ -267,6 +287,13 @@ static ManoType analyze_expr(AnalyzerState *state, Expr *expr) {
         case EXPR_INDEX:
             type = analyze_index_expr(state, &expr->index);
             break;
+        case EXPR_PROPERTY:
+            type = analyze_property_expr(state, &expr->property);
+            break;
+        case EXPR_CONSTRUCT:
+            error(state, expr->lexeme.line, "can't create %.*s, struct literal can only be used in initialization, assignment, or call arguments", expr->construct.id->lexeme.len, expr->construct.id->lexeme.start);
+            type = INVALID_TYPE;
+            break;
         case EXPR_BINARY:
             type = analyze_binary_expr(state, &expr->binary);
             break;
@@ -280,17 +307,17 @@ static ManoType analyze_literal_expr(LiteralExpr *expr) {
     switch (expr->type) {
         case LIT_SIGNED_NUMBER:
             return (ManoType) {
-                .kind = TYPE_PRIMITVE,
+                .kind = TYPE_PRIMITIVE,
                 .primitive = PRIMITIVE_I16,
             };
         case LIT_UNSIGNED_NUMBER:
             return (ManoType) {
-                .kind = TYPE_PRIMITVE,
+                .kind = TYPE_PRIMITIVE,
                 .primitive = PRIMITIVE_U16,
             };
         case LIT_BOOL:
             return (ManoType) {
-                .kind = TYPE_PRIMITVE,
+                .kind = TYPE_PRIMITIVE,
                 .primitive = PRIMITIVE_BOOL,
             };
     }
@@ -355,7 +382,10 @@ static ManoType analyze_assignment_expr(AnalyzerState *state, AssignmentExpr *ex
     }
 
     ManoType lhs = analyze_expr(state, expr->lhs);
-    ManoType rhs = analyze_expr(state, expr->value);
+    ManoType rhs = expr->value->type == EXPR_CONSTRUCT ? analyze_construct_expr(state, &expr->value->construct) : analyze_expr(state, expr->value);
+    if (expr->value->type == EXPR_CONSTRUCT) {
+        expr->value->type_info = rhs;
+    }
 
     if (!match_type(lhs, rhs)) {
         error(state, expr->lhs->lexeme.line, "type mismatch: type of lhs (%s) is not compatible with type of rhs (%s)", get_type_name(state, lhs), get_type_name(state, rhs));
@@ -398,7 +428,10 @@ static ManoType analyze_call_expr(AnalyzerState *state, CallExpr *expr) {
         
         Symbol *param_sym = *((Symbol **) vector_at(&params, i));
         ManoType req_type = param_sym->var.type;
-        ManoType arg_type = analyze_expr(state, arg);
+        ManoType arg_type = arg->type == EXPR_CONSTRUCT ? analyze_construct_expr(state, &arg->construct) : analyze_expr(state, arg);
+        if (arg->type == EXPR_CONSTRUCT) {
+            arg->type_info = arg_type;
+        }
 
         if (!match_type(req_type, arg_type)) {
             error(state, expr->callee->lexeme.line, "argument type mismatch, function %.*s expects argument (%.*s) of type %s, provided %s", name.len, name.start, param_sym->sym_name.len, param_sym->sym_name.start, get_type_name(state, req_type), get_type_name(state, arg_type));
@@ -425,12 +458,90 @@ static ManoType analyze_index_expr(AnalyzerState *state, IndexExpr *expr) {
     }
 
     ManoType idx = analyze_expr(state, expr->idx);
-    if (idx.kind != TYPE_PRIMITVE) {
+    if (idx.kind != TYPE_PRIMITIVE) {
         error(state, expr->lhs->lexeme.line, "invalid index %.*s, index must be number", expr->idx->lexeme.len, expr->idx->lexeme.start);
         return INVALID_TYPE;
     }
     
     return *lhs.array.type;
+}
+
+static ManoType analyze_property_expr(AnalyzerState *state, PropertyExpr *expr) {
+    ManoType lhs = analyze_expr(state, expr->lhs);
+
+    if (lhs.kind != TYPE_STRUCT) {
+        error(state, expr->lhs->lexeme.line, "cannot access property of %.*s, it is not a struct type", expr->lhs->lexeme.len, expr->lhs->lexeme.start);
+        return INVALID_TYPE;
+    }
+
+    Symbol *sym = lhs.str.struct_sym;
+    SymbolStruct *str = &sym->str;
+    Vector fields = str->fields;
+    StructField *field = nullptr;
+
+    for (size_t i = 0; i < fields.size; i++) {
+        StructField *f = vector_at(&fields, i);
+
+        if ((expr->identifier->lexeme.len == f->identifier->lexeme.len) && strncmp(expr->identifier->lexeme.start, f->identifier->lexeme.start, expr->identifier->lexeme.len) == 0) {
+            field = f;
+            break;
+        }
+    }
+
+    if (field == nullptr) {
+        error(state, expr->identifier->lexeme.line, "struct %.*s has no field '%.*s'", sym->sym_name.len, sym->sym_name.start, expr->identifier->lexeme.len, expr->identifier->lexeme.start);
+        return INVALID_TYPE;
+    }
+
+    expr->field = field;
+    return field->resolved_type;
+}
+
+static ManoType analyze_construct_expr(AnalyzerState *state, ConstructExpr *expr) {
+    StringSlice name = expr->id->lexeme;
+    Symbol *sym = symbol_get_symbol(state->symbols, name, expr->builtin);
+
+    if (sym == nullptr) {
+        error(state, expr->id->lexeme.line, "identifier %.*s not found in scope", name.len, name.start);
+        return INVALID_TYPE;
+    }
+    if (sym->kind != SYMBOL_STRUCT) {
+        error(state, expr->id->lexeme.line, "identifier %.*s is not a variable", name.len, name.start);
+        return INVALID_TYPE;    
+    }
+
+    SymbolStruct str_sym = sym->str;
+
+    for (size_t i = 0; i < expr->parameters.size; i++) {
+        ConstructParameter *param = vector_at(&expr->parameters, i);
+
+        for (size_t j = 0; j < str_sym.fields.size; j++) {
+            StructField *field = vector_at(&str_sym.fields, j);
+
+            if ((param->id->lexeme.len == field->identifier->lexeme.len) && strncmp(param->id->lexeme.start, field->identifier->lexeme.start, param->id->lexeme.len) == 0) {
+                param->field = field;
+                break;
+            }
+        }
+
+        if (param->field == nullptr) {
+            error(state, param->id->lexeme.line, "struct %.*s has no field named %.*s", sym->sym_name.len, sym->sym_name.start, param->id->lexeme.len, param->id->lexeme.start);
+            return INVALID_TYPE;
+        }
+
+        ManoType val_type = analyze_expr(state, param->value);
+        if (!match_type(param->field->resolved_type, val_type)) {
+            error(state, param->id->lexeme.line, "type mismatch: struct %.*s field named %.*s has type %s, but provided value of type %s", sym->sym_name.len, sym->sym_name.start, param->id->lexeme.len, param->id->lexeme.start, get_type_name(state, param->field->resolved_type), get_type_name(state, val_type));
+            return INVALID_TYPE;
+        }
+    }
+
+    return (ManoType) {
+        .kind = TYPE_STRUCT,
+        .str = {
+            .struct_sym = sym,
+        }
+    };
 }
 
 static ManoType analyze_binary_expr(AnalyzerState *state, BinaryExpr *expr) {
@@ -445,7 +556,7 @@ static ManoType analyze_binary_expr(AnalyzerState *state, BinaryExpr *expr) {
         error(state, expr->op->lexeme.line, "type mismatch, operator '%.*s' not applicable on operands of type '%s' and '%s'", expr->op->lexeme.len, expr->op->lexeme.start, get_type_name(state, t1), get_type_name(state, t2));
         return INVALID_TYPE;
     }
-    if (t1.kind == TYPE_PRIMITVE && t1.primitive != t2.primitive) {
+    if (t1.kind == TYPE_PRIMITIVE && t1.primitive != t2.primitive) {
         error(state, expr->op->lexeme.line, "type mismatch, operator '%.*s' not applicable on operands of type '%s' and '%s'", expr->op->lexeme.len, expr->op->lexeme.start, get_type_name(state, t1), get_type_name(state, t2));
         return INVALID_TYPE;
     }
@@ -469,7 +580,7 @@ static ManoType analyze_binary_expr(AnalyzerState *state, BinaryExpr *expr) {
         case TOKEN_EQUAL_EQUAL:
         case TOKEN_BANG_EQUAL:
             return (ManoType) {
-                .kind = TYPE_PRIMITVE,
+                .kind = TYPE_PRIMITIVE,
                 .primitive = PRIMITIVE_BOOL,
             };
         default:
@@ -487,24 +598,26 @@ static bool match_type(ManoType t1, ManoType t2) {
     }
 
     switch (t1.kind) {
-        case TYPE_PRIMITVE:
+        case TYPE_PRIMITIVE:
             return t1.primitive == t2.primitive;
         case TYPE_POINTER:
             return match_type(*t1.pointer.type, *t2.pointer.type);
         case TYPE_ARRAY:
             return t1.array.size == t2.array.size && match_type(*t1.array.type, *t2.array.type);
+        case TYPE_STRUCT:
+            return t1.str.struct_sym == t2.str.struct_sym;
         case TYPE_INVALID:
             return true;
         case TYPE_VOID:
             return true;
-    }
+        }
 
     return false;
 }
 
 static const char *get_type_name(AnalyzerState *state, ManoType type) {
     switch (type.kind) {
-        case TYPE_PRIMITVE:
+        case TYPE_PRIMITIVE:
             switch (type.primitive) {
                 case PRIMITIVE_I16:
                     return "i16";
@@ -528,6 +641,13 @@ static const char *get_type_name(AnalyzerState *state, ManoType type) {
             snprintf(buf, size,  "%s[%zu]", inner, type.array.size);
             return buf;  
         }
+        case TYPE_STRUCT: {
+            StringSlice name = type.str.struct_sym->sym_name;
+
+            char *buf = arena_alloc(&state->arena, name.len + 1);
+            snprintf(buf, name.len + 1, "%.*s", (int) name.len, name.start);
+            return buf;
+        }
         case TYPE_VOID:
             return "<void>";
         case TYPE_INVALID:
@@ -537,7 +657,7 @@ static const char *get_type_name(AnalyzerState *state, ManoType type) {
 }
 
 static bool is_lvalue(Expr *expr) {
-    return (expr->type == EXPR_IDENTIFIER) || (expr->type == EXPR_UNARY && expr->unary.op->type == TOKEN_STAR) || (expr->type == EXPR_INDEX);
+    return (expr->type == EXPR_IDENTIFIER) || (expr->type == EXPR_UNARY && expr->unary.op->type == TOKEN_STAR) || (expr->type == EXPR_INDEX) || (expr->type == EXPR_PROPERTY);
 }
 
 static bool is_alphanumeric(char c) {
