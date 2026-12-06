@@ -1,5 +1,6 @@
 #include <assert.h>
 #include <stddef.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -55,7 +56,8 @@ static const char *get_next_label(CodegenState *state);
 static const char *get_next_label_immediate(CodegenState *state);
 
 static char get_base36_char(unsigned int i);
-static size_t get_type_size(ManoType type);
+static uint16_t get_type_size(ManoType type);
+static inline bool log2_if_pow2(size_t n, uint16_t *out_log2);
 static const char *debug_message(CodegenState *state, const char *format, ...);
 
 CodegenState codegen_new(Program *program, SymbolMap *symbols) {
@@ -297,6 +299,84 @@ static void emit_offset_address(CodegenState *state, const char *addr, size_t of
     });
 }
 
+static void emit_scale_ac(CodegenState *state, uint16_t amt) {
+    if (amt == 0) {
+        emit(state, (ManoInst) {
+            .type = INST_REG_CLA,
+        });
+        return;
+    }
+
+    uint16_t exp;
+    if (log2_if_pow2(amt, &exp)) {
+        for (size_t i = 0; i < exp; i++) {
+            emit(state, (ManoInst) {
+                .type = INST_REG_CLE,
+            });
+            emit(state, (ManoInst) {
+                .type = INST_REG_CIL,
+            });
+        }
+        return;
+    }
+
+    if (amt >= 10) {
+        // use __mul intrinsic
+        const char *label = enable_intrinsic(state, INT_ARTH_MUL);
+        const char *slot = get_intrinsic_arg1(state, INT_ARTH_MUL);
+
+        emit(state, (ManoInst) {
+            .type = INST_MEM_STA,
+            .argument = slot,
+        });
+        emit(state, (ManoInst) {
+            .type = INST_MEM_LDA,
+            .argument = symbol_get_map_const(state->symbols, amt),
+        });
+        emit(state, (ManoInst) {
+            .type = INST_MEM_BSA,
+            .argument = label,
+        });
+        return;
+    }
+
+    const char *t0 = get_next_temporary(state);
+    emit(state, (ManoInst) {
+        .type = INST_MEM_STA,
+        .argument = t0,
+    });
+
+    bool seen = false;
+    for (uint16_t mask = 1u << 15; mask != 0; mask >>= 1) {
+        bool bit_set = (amt & mask) != 0;
+
+        if (!seen) {
+            if (bit_set) {
+                seen = true; // First '1' bit: AC already holds 1 * original_AC
+            }
+            continue;
+        }
+
+        // For every subsequent bit: double AC
+        emit(state, (ManoInst) {
+            .type = INST_REG_CLE,
+        });
+        emit(state, (ManoInst) {
+            .type = INST_REG_CIL,
+        });
+
+        // If this bit is 1, add original_AC
+        if (bit_set) {
+            emit(state, (ManoInst) {
+                .type = INST_MEM_ADD,
+                .argument = t0,
+            });
+        }
+    }
+
+    pop_temporary(state);
+}
+
 static void emit_index_address(CodegenState *state, IndexExpr *expr, const char *temp) {
     Expr *lhs = expr->lhs;
 
@@ -305,13 +385,14 @@ static void emit_index_address(CodegenState *state, IndexExpr *expr, const char 
         emit_expr_inst(state, lhs->unary.operand);
     } else {
         // case p[]
-        Symbol *sym = lhs->identifier.sym;
-        const char *addr = symbol_get_map_address(state->symbols, sym->mangled);
+        const char *addr;
+        bool needs_cleanup = get_address_of_expr(state, lhs, &addr);
 
         emit(state, (ManoInst) {
             .type = INST_MEM_LDA,
             .argument = addr,
         });
+        if (needs_cleanup) pop_temporary(state);
     }
     emit(state, (ManoInst) {
         .type = INST_MEM_STA,
@@ -319,6 +400,7 @@ static void emit_index_address(CodegenState *state, IndexExpr *expr, const char 
     });
 
     emit_expr_inst(state, expr->idx);
+    emit_scale_ac(state, get_type_size(*expr->lhs->type_info.array.type));
     emit(state, (ManoInst) {
         .type = INST_MEM_ADD,
         .argument = temp,
@@ -853,7 +935,7 @@ static void emit_var_data_section(CodegenState *state) {
     for (size_t i = 0; i < state->symbols->symbol_map.size; i++) {
         Symbol *sym = *((Symbol **) vector_at(&state->symbols->symbol_map, i));
         if (sym->kind != SYMBOL_VAR) continue;
-        size_t size = sym->var.type.kind == TYPE_ARRAY ? sym->var.type.array.size : 1;
+        size_t size = get_type_size(sym->var.type);
 
         emit(state, (ManoInst) {
             .type = INST_PSI_DEC,
@@ -1087,7 +1169,7 @@ static char get_base36_char(unsigned int i) {
     return alphanum[i % 36];
 }
 
-static size_t get_type_size(ManoType type) {
+static uint16_t get_type_size(ManoType type) {
     switch (type.kind) {
         case TYPE_PRIMITIVE:
         case TYPE_POINTER:
@@ -1105,6 +1187,14 @@ static size_t get_type_size(ManoType type) {
             assert(0 && "Unreachable code!");
         }
     assert(0 && "Unreachable code!");
+}
+
+static inline bool log2_if_pow2(size_t n, uint16_t *out_log2) {
+    if (n == 0 || (n & (n - 1)) != 0) return false;
+    size_t exp = 0;
+    while (n >>= 1) exp++;
+    *out_log2 = exp;
+    return true;
 }
 
 static const char *debug_message(CodegenState *state, const char *format, ...) {
