@@ -24,5 +24,5 @@ unary = ( "+" | "-" | "~" | "*" | "&" ) , unary | postfix ;
 postfix = primary , { ( "(" , [ expr , { "," , expr } ] , ")" ) | ( "[" , expr , "]" ) | ("." , IDENTIFIER ) } ;
 primary = "(" , expr , ")" | LITERAL | [ "@" ] , IDENTIFIER , ( IDENTIFIER , "{" , "}" );
 type = type_postfix;
-type_postfix = type_primary, { ( "*" | ( "[" , NUMBER , "]" ) ) } ;
+type_postfix = type_primary, { ( "*" | ( "[" , [ NUMBER ] , "]" ) ) } ;
 type_primary = ( [ "@" ] , IDENTIFIER ) | ( "(" , type , ")" ) ;

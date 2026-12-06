@@ -60,7 +60,6 @@ ParserState parser_new() {
     };
 }
 
-
 Program parse_program(ParserState *state, const char *src, Vector tokens) {
     state->src = src;
     state->tokens = tokens;
@@ -384,10 +383,11 @@ static TypeAst parse_pointer_type(ParserState *state, TypeAst inner) {
 }
 
 static TypeAst parse_array_type(ParserState *state, TypeAst inner) {
-    Token *size_tok = consume(state, TOKEN_NUMBER);
+    bool is_array = match(state, TOKEN_NUMBER);
+    Token *size_tok = is_array ? previous(state) : nullptr;
     consume(state, TOKEN_RIGHT_BRACKET);
 
-    if (size_tok->data.number.value <= 0 || size_tok->data.number.value >= 4096) {
+    if (is_array && (size_tok->data.number.value <= 0 || size_tok->data.number.value >= 4096)) {
         error(state, size_tok->lexeme.line, "invalid size %d, array size must be between 0 and 4096", size_tok->data.number);
     } 
 
@@ -395,7 +395,8 @@ static TypeAst parse_array_type(ParserState *state, TypeAst inner) {
         .kind = TYPEAST_ARRAY,
         .array = {
             .inner = arena_alloc_type(&state->arena, sizeof(inner), &inner),
-            .size = size_tok->data.number.value,
+            .size = is_array ? size_tok->data.number.value : 0,
+            .is_slice = !is_array,
         },
         .lexeme = {
             .start = inner.lexeme.start,

@@ -181,6 +181,7 @@ typedef enum {
 typedef struct {
     ManoType *type;
     size_t size;
+    bool is_slice;
 } ArrayType;
 
 typedef struct {

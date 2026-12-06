@@ -33,6 +33,7 @@ static ManoType analyze_construct_expr(AnalyzerState *state, ConstructExpr *expr
 static ManoType analyze_cast_expr(AnalyzerState *state, CastExpr *expr);
 static ManoType analyze_binary_expr(AnalyzerState *state, BinaryExpr *expr);
 
+static bool coerce_types(ManoType t1, ManoType t2);
 static bool match_type(ManoType t1, ManoType t2);
 static const char *get_type_name(AnalyzerState *state, ManoType type);
 static bool is_alphanumeric(char c);
@@ -138,7 +139,7 @@ static void analyze_var_decl(AnalyzerState *state, VarDeclStmt *stmt) {
         }
 
         if (expr_type.kind == TYPE_INVALID) return;
-        if (!match_type(expr_type, symbol_get_symbol(state->symbols, stmt->identifier->lexeme, state->is_builtin)->var.type)) {
+        if (!coerce_types(symbol_get_symbol(state->symbols, stmt->identifier->lexeme, state->is_builtin)->var.type, expr_type)) {
             error(state, stmt->identifier->lexeme.line, "type mismatch, expected %s, but expression evaluated to %s", get_type_name(state, sym->var.type), get_type_name(state, expr_type));
         }
     }
@@ -391,7 +392,7 @@ static ManoType analyze_assignment_expr(AnalyzerState *state, AssignmentExpr *ex
         expr->value->type_info = rhs;
     }
 
-    if (!match_type(lhs, rhs)) {
+    if (!coerce_types(lhs, rhs)) {
         error(state, expr->lhs->lexeme.line, "type mismatch: type of lhs (%s) is not compatible with type of rhs (%s)", get_type_name(state, lhs), get_type_name(state, rhs));
         return INVALID_TYPE;
     }
@@ -414,11 +415,14 @@ static ManoType analyze_len_call_expr(AnalyzerState *state, CallExpr *expr, Expr
         return INVALID_TYPE;    
     }
 
-    parent->type = EXPR_LITERAL;
-    parent->literal = (LiteralExpr) {
-        .type = LIT_UNSIGNED_NUMBER,
-        .num = type.array.size,
-    };
+    if (!type.array.is_slice) {
+        parent->type = EXPR_LITERAL;
+        parent->literal = (LiteralExpr) {
+            .type = LIT_UNSIGNED_NUMBER,
+            .num = type.array.size,
+        };
+    }
+    
     return (ManoType) {
         .kind = TYPE_PRIMITIVE,
         .primitive = PRIMITIVE_U16,
@@ -467,7 +471,7 @@ static ManoType analyze_call_expr(AnalyzerState *state, CallExpr *expr, Expr *pa
             arg->type_info = arg_type;
         }
 
-        if (!match_type(req_type, arg_type)) {
+        if (!coerce_types(req_type, arg_type)) {
             error(state, expr->callee->lexeme.line, "argument type mismatch, function %.*s expects argument (%.*s) of type %s, provided %s", name.len, name.start, param_sym->sym_name.len, param_sym->sym_name.start, get_type_name(state, req_type), get_type_name(state, arg_type));
             return INVALID_TYPE;
         }
@@ -648,6 +652,12 @@ static ManoType analyze_binary_expr(AnalyzerState *state, BinaryExpr *expr) {
     }
 }
 
+static bool coerce_types(ManoType t1, ManoType t2) {
+    if (t1.kind == TYPE_ARRAY && t2.kind == TYPE_ARRAY && t1.array.is_slice) return coerce_types(*t1.array.type, *t2.array.type);
+    
+    return match_type(t1, t2);
+}
+
 static bool match_type(ManoType t1, ManoType t2) {
     if (t1.kind == TYPE_INVALID || t2.kind == TYPE_INVALID) {
         return true;
@@ -663,7 +673,11 @@ static bool match_type(ManoType t1, ManoType t2) {
         case TYPE_POINTER:
             return match_type(*t1.pointer.type, *t2.pointer.type);
         case TYPE_ARRAY:
-            return t1.array.size == t2.array.size && match_type(*t1.array.type, *t2.array.type);
+            if (match_type(*t1.array.type, *t2.array.type) && (t1.array.is_slice == t2.array.is_slice)) {
+                if (t1.array.is_slice) return true;
+                else return (t1.array.size == t2.array.size);
+            }
+            return false;
         case TYPE_STRUCT:
             return t1.str.struct_sym == t2.str.struct_sym;
         case TYPE_INVALID:

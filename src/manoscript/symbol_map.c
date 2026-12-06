@@ -349,6 +349,7 @@ ManoType get_type(SymbolMap *map, int line, TypeAst *type) {
                 .array = {
                     .type = arena_alloc_type(&map->arena, sizeof(inner), &inner),
                     .size = type->array.size,
+                    .is_slice = type->array.is_slice,
                 }
             };
         }
@@ -364,7 +365,7 @@ static size_t get_type_size(ManoType type) {
         case TYPE_POINTER:
             return 1;
         case TYPE_ARRAY:
-            return type.array.size * get_type_size(*type.array.type);
+            return type.array.is_slice ? 2 : type.array.size * get_type_size(*type.array.type);
         case TYPE_STRUCT: {
             Vector fields = type.str.struct_sym->str.fields;
             if (fields.size == 0) return 0;

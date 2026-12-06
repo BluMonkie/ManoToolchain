@@ -24,6 +24,7 @@ typedef struct {
 typedef struct {
     TypeAst *inner;
     size_t size;
+    bool is_slice;
 } TypeAstArray;
 
 struct TypeAst {
