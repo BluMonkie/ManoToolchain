@@ -3,6 +3,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdbool.h>
+#include <string.h>
 
 typedef struct Symbol Symbol;
 
@@ -201,3 +202,7 @@ struct ManoType {
 
 static const ManoType VOID_TYPE = { .kind = TYPE_VOID };
 static const ManoType INVALID_TYPE = { .kind = TYPE_INVALID };
+
+static inline bool sl_equal(StringSlice s1, StringSlice s2) {
+    return s1.len == s2.len && strncmp(s1.start, s2.start, s1.len) == 0;
+}

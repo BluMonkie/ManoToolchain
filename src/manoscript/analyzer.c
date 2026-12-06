@@ -26,7 +26,7 @@ static ManoType analyze_unary_expr(AnalyzerState *state, UnaryExpr *expr);
 static ManoType analyze_grouping_expr(AnalyzerState *state, GroupingExpr *expr);
 static ManoType analyze_identifier_expr(AnalyzerState *state, IdentifierExpr *expr);
 static ManoType analyze_assignment_expr(AnalyzerState *state, AssignmentExpr *expr);
-static ManoType analyze_call_expr(AnalyzerState *state, CallExpr *expr);
+static ManoType analyze_call_expr(AnalyzerState *state, CallExpr *expr, Expr *parent);
 static ManoType analyze_index_expr(AnalyzerState *state, IndexExpr *expr);
 static ManoType analyze_property_expr(AnalyzerState *state, PropertyExpr *expr);
 static ManoType analyze_construct_expr(AnalyzerState *state, ConstructExpr *expr);
@@ -282,7 +282,7 @@ static ManoType analyze_expr(AnalyzerState *state, Expr *expr) {
             type = analyze_assignment_expr(state, &expr->assignment);
             break;
         case EXPR_CALL:
-            type = analyze_call_expr(state, &expr->call);
+            type = analyze_call_expr(state, &expr->call, expr);
             break;
         case EXPR_INDEX:
             type = analyze_index_expr(state, &expr->index);
@@ -395,13 +395,43 @@ static ManoType analyze_assignment_expr(AnalyzerState *state, AssignmentExpr *ex
     return lhs;
 }
 
-static ManoType analyze_call_expr(AnalyzerState *state, CallExpr *expr) {
+static ManoType analyze_len_call_expr(AnalyzerState *state, CallExpr *expr, Expr *parent) {
+    if (expr->arguments.size != 1) {
+        error(state, expr->callee->lexeme.line, "argument mismatch: function len expects 1 arguments, provided %d", expr->arguments.size);
+        return INVALID_TYPE;    
+    }    
+
+    Expr *arg = vector_at(&expr->arguments, 0);
+    analyze_expr(state, arg);
+    ManoType type = arg->type_info;
+
+    if (type.kind != TYPE_ARRAY) {
+        error(state, expr->callee->lexeme.line, "type mismatch: function len expects array as the argument, provided %s", get_type_name(state, type));
+        return INVALID_TYPE;    
+    }
+
+    parent->type = EXPR_LITERAL;
+    parent->literal = (LiteralExpr) {
+        .type = LIT_UNSIGNED_NUMBER,
+        .num = type.array.size,
+    };
+    return (ManoType) {
+        .kind = TYPE_PRIMITIVE,
+        .primitive = PRIMITIVE_U16,
+    };
+}
+
+static ManoType analyze_call_expr(AnalyzerState *state, CallExpr *expr, Expr *parent) {
     if (expr->callee->type != EXPR_IDENTIFIER) {
         error(state, expr->callee->lexeme.line, "expression %.*s is not a function", expr->callee->lexeme.len, expr->callee->lexeme.start);
         return INVALID_TYPE; 
     }
 
     StringSlice name = expr->callee->identifier.id->lexeme;
+    if (expr->callee->identifier.builtin && name.len == 3 && strncmp(name.start, "len", 3) == 0) {
+        return analyze_len_call_expr(state, expr, parent);
+    }
+
     Symbol *sym = symbol_get_symbol(state->symbols, name, expr->callee->identifier.builtin);
     expr->callee->identifier.sym = sym;
 
@@ -482,7 +512,7 @@ static ManoType analyze_property_expr(AnalyzerState *state, PropertyExpr *expr) 
     for (size_t i = 0; i < fields.size; i++) {
         StructField *f = vector_at(&fields, i);
 
-        if ((expr->identifier->lexeme.len == f->identifier->lexeme.len) && strncmp(expr->identifier->lexeme.start, f->identifier->lexeme.start, expr->identifier->lexeme.len) == 0) {
+        if (sl_equal(f->identifier->lexeme, expr->identifier->lexeme)) {
             field = f;
             break;
         }
@@ -518,7 +548,7 @@ static ManoType analyze_construct_expr(AnalyzerState *state, ConstructExpr *expr
         for (size_t j = 0; j < str_sym.fields.size; j++) {
             StructField *field = vector_at(&str_sym.fields, j);
 
-            if ((param->id->lexeme.len == field->identifier->lexeme.len) && strncmp(param->id->lexeme.start, field->identifier->lexeme.start, param->id->lexeme.len) == 0) {
+            if (sl_equal(param->id->lexeme, field->identifier->lexeme)) {
                 param->field = field;
                 break;
             }
