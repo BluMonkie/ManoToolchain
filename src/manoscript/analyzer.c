@@ -725,15 +725,14 @@ static ManoType analyze_cast_expr(AnalyzerState *state, CastExpr *expr) {
 
     expr->resolved_cast_to = t2;
 
-    if (t1.kind == TYPE_PRIMITIVE && t2.kind == TYPE_PRIMITIVE) {
-        return t2;
+    if (t1.kind == TYPE_ARRAY && t2.kind == TYPE_ARRAY) {
+        if ((get_type_size(*t1.array.type) == get_type_size(*t2.array.type))) {
+            if (!t1.array.is_slice && !t2.array.is_slice && t1.array.size == t2.array.size) return t2;
+            if (t2.array.is_slice) return t2;
+        }
     }
 
-    if (t1.kind == TYPE_POINTER && t2.kind == TYPE_POINTER) {
-        return t2;
-    }
-
-    if ((t1.kind == TYPE_POINTER && t2.kind == TYPE_PRIMITIVE) || (t2.kind == TYPE_POINTER && t1.kind == TYPE_PRIMITIVE)) {
+    if (t1.kind != TYPE_ARRAY && t2.kind != TYPE_ARRAY && get_type_size(t1) == get_type_size(t2)) {
         return t2;
     }
 

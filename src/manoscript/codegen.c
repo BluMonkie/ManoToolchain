@@ -69,7 +69,6 @@ static const char *get_next_label_immediate(CodegenState *state);
 
 static char get_base36_char(unsigned int i);
 static char *char_to_num_str(char c);
-static uint16_t get_type_size(ManoType type);
 static inline bool log2_if_pow2(size_t n, uint16_t *out_log2);
 static const char *debug_message(CodegenState *state, const char *format, ...);
 
@@ -319,6 +318,21 @@ static void emit_expr_inst(CodegenState *state, Expr *expr) {
         }
 }
 
+static bool should_coerce_array_to_slice(Expr *expr, ManoType *target_type) {
+    if (target_type->kind != TYPE_ARRAY || !target_type->array.is_slice) {
+        return false;
+    }
+
+    // Peel off a slice bitcast if present (e.g. "Hello" as u16[])
+    Expr *inner = expr;
+    if (expr->type == EXPR_CAST && expr->type_info.kind == TYPE_ARRAY && expr->type_info.array.is_slice) {
+        inner = expr->cast.lhs;
+    }
+
+    return inner->type_info.kind == TYPE_ARRAY && !inner->type_info.array.is_slice;
+}
+
+
 static void emit_expr_into(CodegenState *state, Expr *expr, ManoType *target_type, const char *dest_direct, const char *dest_addr) {
     // if rhs is a constructor initialize it in place
     if (expr->type == EXPR_CONSTRUCT) {
@@ -332,16 +346,18 @@ static void emit_expr_into(CodegenState *state, Expr *expr, ManoType *target_typ
         return;
     }
     
-    // Array to slice coercion
-    if (target_type->kind == TYPE_ARRAY && target_type->array.is_slice && expr->type_info.kind == TYPE_ARRAY && !expr->type_info.array.is_slice) {
+    // Array to slice coercion or casting
+    if (should_coerce_array_to_slice(expr, target_type)) {
         const char *src;
         bool needs_cleanup = get_address_of_expr(state, expr, &src);
         if (expr->type == EXPR_CALL || expr->type == EXPR_ASSIGNMENT) emit_expr_inst(state, expr);
-        emit_arr_to_slice(state, src, expr->type_info.array.size, dest_addr);
+        int size = expr->type == EXPR_CAST ? expr->cast.lhs->type_info.array.size : expr->type_info.array.size;
+
+        emit_arr_to_slice(state, src, size, dest_addr);
         if (needs_cleanup) pop_temporary(state);
         return;
     }
-    
+
     int type_size = get_type_size(*target_type);
 
     // Store directly using AC
@@ -1400,9 +1416,10 @@ static bool get_address_of_expr(CodegenState *state, Expr *expr, const char **ou
             *out = symbol_get_map_address(state->symbols, arr);
             return false;
         }
+        case EXPR_CAST:
+            return get_address_of_expr(state, expr->cast.lhs, out);
         case EXPR_CONSTRUCT:
         case EXPR_BINARY:
-        case EXPR_CAST:
         case EXPR_RANGE:
             assert(0 && "Unreachable code!");
         }
@@ -1510,27 +1527,6 @@ static char *char_to_num_str(char c) {
     }
 
     return lut[(unsigned char)c];
-}
-
-static uint16_t get_type_size(ManoType type) {
-    switch (type.kind) {
-        case TYPE_PRIMITIVE:
-        case TYPE_POINTER:
-            return 1;
-        case TYPE_ARRAY:
-            if (type.array.is_slice) return 2;
-            return type.array.size * get_type_size(*type.array.type);
-        case TYPE_STRUCT: {
-            Vector fields = type.str.struct_sym->str.fields;
-            if (fields.size == 0) return 0;
-            StructField *last = vector_at(&fields, fields.size - 1);
-            return last->offset + get_type_size(last->resolved_type);
-        }
-        case TYPE_INVALID:
-        case TYPE_VOID:
-            assert(0 && "Unreachable code!");
-        }
-    assert(0 && "Unreachable code!");
 }
 
 static inline bool log2_if_pow2(size_t n, uint16_t *out_log2) {

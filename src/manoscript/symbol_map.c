@@ -18,7 +18,6 @@ static const char *next_fun_label_sym(SymbolMap *map);
 static const char *next_addr_label_sym(SymbolMap *map);
 static char get_base36_char(unsigned int i);
 
-static size_t get_type_size(ManoType type);
 static bool comp_str_slice(StringSlice slice, const char *str);
 static void error(SymbolMap *map, int line, const char *msg, ...);
 
@@ -403,7 +402,7 @@ ManoType get_type(SymbolMap *map, int line, TypeAst *type) {
     }
 }
 
-static size_t get_type_size(ManoType type) {
+size_t get_type_size(ManoType type) {
     switch (type.kind) {
         case TYPE_PRIMITIVE:
         case TYPE_POINTER:
