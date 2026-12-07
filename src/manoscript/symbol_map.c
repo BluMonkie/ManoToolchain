@@ -117,8 +117,11 @@ bool symbol_define_function(SymbolMap *map, FunDeclStmt *fun, bool is_builtin) {
 
     if (fun->output != nullptr) {
         VarDeclStmt *output = fun->output;
+
         symbol_define_var(map, output, false);
         sym->fun.return_sym = symbol_get_symbol(map, output->identifier->lexeme, false);
+
+        fun->output->sym = sym->fun.return_sym;
     }
     
     map->fun_count++;

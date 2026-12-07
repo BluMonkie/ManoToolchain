@@ -68,7 +68,7 @@ CodegenState codegen_new(Program *program, SymbolMap *symbols) {
         .program = program,
         .instructions = vector_new(sizeof(ManoInst)),
         .symbols = symbols,
-        .temporaries = vector_new_with_capacity(sizeof(char) * 4, 32),
+        .temporaries = vector_new_with_capacity(sizeof(char) * 4, 4096),
         .arena = arena_new(),
     };
 }
@@ -101,6 +101,8 @@ void emit_instructions(CodegenState *state) {
     emit(state, (ManoInst) {
         .type = INST_REG_HLT,
     });
+
+    state->temp_depth = state->temporaries.size;
     emit_function_section(state);
     emit_intrinsics(state);
     emit_data_section(state);
@@ -394,6 +396,10 @@ static void emit_scale_ac(CodegenState *state, uint16_t amt) {
 
 static void emit_index_address(CodegenState *state, IndexExpr *expr, const char *temp) {
     Expr *lhs = expr->lhs;
+
+    if (lhs->type == EXPR_CALL || lhs->type == EXPR_ASSIGNMENT) {
+        emit_expr_inst(state, lhs);
+    }
 
     if (lhs->type == EXPR_UNARY) {
         // case (*p)[]
@@ -781,6 +787,10 @@ static void emit_literal_expr(CodegenState *state, LiteralExpr *expr) {
 
 static void emit_len_call_expr(CodegenState *state, CallExpr *expr) {
     Expr *slice = vector_at(&expr->arguments, 0);
+
+    if (slice->type == EXPR_CALL || slice->type == EXPR_ASSIGNMENT) {
+        emit_expr_inst(state, slice);
+    }
 
     if (slice->type == EXPR_UNARY) {
         // case (*p)[]
@@ -1196,6 +1206,8 @@ static void emit_function_section(CodegenState *state) {
             .indirect = true,
             .comment = debug_message(state, "return %.*s", stmt->identifier->lexeme.len, stmt->identifier->lexeme.start),
         });
+
+        state->temp_depth = state->temporaries.size;
     }
 }
 
