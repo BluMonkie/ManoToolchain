@@ -1446,7 +1446,7 @@ static const char *get_next_temporary(CodegenState *state) {
     }
     
     char label[4];
-    label[0] = 't';
+    label[0] = 'q';
     label[1] = get_base36_char(slot / 36);
     label[2] = get_base36_char(slot % 36);
     label[3] = '\0';

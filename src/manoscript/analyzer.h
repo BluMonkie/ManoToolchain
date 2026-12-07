@@ -11,6 +11,7 @@ typedef struct {
     bool had_error;
     int loop_depth;
     bool in_function;
+    int asm_label_count;
 } AnalyzerState;
 
 AnalyzerState analyzer_new(Program program, SymbolMap *symbols);

@@ -42,6 +42,7 @@ static const char *get_type_name(AnalyzerState *state, ManoType type);
 static bool is_alphanumeric(char c);
 static Expr *unwrap_grouping(Expr *expr);
 static bool is_lvalue(Expr *expr);
+static void get_next_asm_label(AnalyzerState *state, char *label);
 static void error(AnalyzerState *state, int line, const char *msg, ...);
 
 AnalyzerState analyzer_new(Program program, SymbolMap *symbols) {
@@ -227,10 +228,15 @@ static void analyze_block(AnalyzerState *state, BlockStmt *stmt) {
     }
     symbol_pop_scope(state->symbols);
 }
-
 static void analyze_asm(AnalyzerState *state, AsmStmt *stmt) {
+    typedef struct {
+        StringSlice label;
+        char mangled[4];
+    } Label;
+
     StringSlice asm = stmt->asm->lexeme;
     const char *end = asm.start + asm.len;
+    Vector labels = vector_new(sizeof(Label));
     Vector sb = vector_new_with_capacity(sizeof(char), asm.len);
 
     const char *c = asm.start;
@@ -267,6 +273,39 @@ static void analyze_asm(AnalyzerState *state, AsmStmt *stmt) {
             for (int i = 0; i < 3; i++) {
                 vector_push(&sb, &substitute[i]);
             }
+        } else if (*c == '%') {
+            const char *begin = ++c;
+            while (c < end && is_alphanumeric(*c)) c++;
+
+            StringSlice str = {
+                .start = begin,
+                .len = c - begin,
+            };
+
+            char *mangled = nullptr;
+
+            for (size_t i = 0; i < labels.size; i++) {
+                Label *label = vector_at(&labels, i);
+
+                if (sl_equal(str, label->label)) {
+                    mangled = label->mangled;
+                    break;
+                }
+            }
+
+            if (mangled == nullptr) {
+                Label label = {
+                    .label = str,
+                };
+
+                get_next_asm_label(state, label.mangled);
+                vector_push(&labels, &label);
+                mangled = ((Label *) vector_at(&labels, labels.size - 1))->mangled;
+            }
+
+            for (int i = 0; i < 3; i++) {
+                vector_push(&sb, &mangled[i]);
+            }            
         } else if (*c == '\n') {
             vector_push(&sb, c);
             c++;
@@ -287,6 +326,7 @@ static void analyze_asm(AnalyzerState *state, AsmStmt *stmt) {
 
     stmt->substituted = str;
     vector_free(&sb);
+    vector_free(&labels);
 }
 
 static void analyze_if(AnalyzerState *state, IfStmt *stmt) {
@@ -584,7 +624,7 @@ static ManoType analyze_index_expr(AnalyzerState *state, IndexExpr *expr) {
         }
 
         ManoType slice = lhs;
-        lhs.array.is_slice = true;
+        slice.array.is_slice = true;
         return slice;
     }
 
@@ -837,6 +877,21 @@ static Expr *unwrap_grouping(Expr *expr) {
     }
 
     return expr;
+}
+
+static char get_base36_char(unsigned int i) {
+    static const char alphanum[] = "0123456789abcdefghijklmnopqrstuvwxyz";
+    
+    return alphanum[i % 36];
+}
+
+static void get_next_asm_label(AnalyzerState *state, char *label) {
+    int size = state->asm_label_count++;
+    
+    label[0] = 'u' + (size / (36 * 36));
+    label[1] = get_base36_char(size / 36);
+    label[2] = get_base36_char(size % 36);
+    label[3] = '\0';
 }
 
 static void error(AnalyzerState *state, int line, const char *msg, ...) {
