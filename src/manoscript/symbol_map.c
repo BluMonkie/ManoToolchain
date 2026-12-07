@@ -81,6 +81,19 @@ bool symbol_define_var(SymbolMap *map, VarDeclStmt *var, bool is_builtin) {
     return true;
 }
 
+bool symbol_define_var_with_type(SymbolMap *map, VarDeclStmt *var, bool is_builtin, ManoType type) {
+    Symbol *sym = symbol_define_symbol(map, var->identifier->lexeme, SYMBOL_VAR, is_builtin);
+    if (sym == nullptr) {
+        return false;
+    }
+
+    sym->mangled = next_var_sym(map);
+    sym->var.stmt = var;
+    sym->var.type = type;
+
+    return true;
+}
+
 bool symbol_define_function(SymbolMap *map, FunDeclStmt *fun, bool is_builtin) {
     Symbol *sym = symbol_define_symbol(map, fun->identifier->lexeme, SYMBOL_FUN, is_builtin);
     if (sym == nullptr) {

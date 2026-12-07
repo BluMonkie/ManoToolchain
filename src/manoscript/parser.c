@@ -105,10 +105,12 @@ static Stmt parse_vardecl(ParserState *state) {
     Token *var_tok = previous(state);
 
     Token *id = consume(state, TOKEN_IDENTIFIER);
+    TypeAst *type = nullptr;
     
-    consume(state, TOKEN_COLON);
-    TypeAst type = parse_type(state);
-    TypeAst *type_ptr = arena_alloc_type(&state->arena, sizeof(type), &type);
+    if (match(state, TOKEN_COLON)) {
+        TypeAst t = parse_type(state);
+        type = arena_alloc_type(&state->arena, sizeof(t), &t);
+    }
 
     Expr *init = nullptr;
     if (match(state, TOKEN_EQUAL)) {
@@ -126,7 +128,7 @@ static Stmt parse_vardecl(ParserState *state) {
         },
         .var_decl = {
             .identifier = id,
-            .type = type_ptr,
+            .type = type,
             .initializer = init,
         }
     };

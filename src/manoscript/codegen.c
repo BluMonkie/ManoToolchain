@@ -492,8 +492,8 @@ static void emit_assignment_expr(CodegenState *state, AssignmentExpr *expr) {
     bool r_is_temporary = get_address_of_expr(state, rhs, &r_address);
     
     // If array is to be coerced into slice
-    if (lhs->type_info.kind == TYPE_ARRAY && lhs->type_info.array.is_slice && rhs->type_info.array.is_slice) {
-        emit_arr_to_slice(state, l_address, rhs->type_info.array.size, r_address);
+    if (lhs->type_info.kind == TYPE_ARRAY && lhs->type_info.array.is_slice && !rhs->type_info.array.is_slice) {
+        emit_arr_to_slice(state, r_address, rhs->type_info.array.size, l_address);
         if (l_is_temporary) pop_temporary(state);
         if (r_is_temporary) pop_temporary(state);
         return;

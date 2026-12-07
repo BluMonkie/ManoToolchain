@@ -93,6 +93,7 @@ SymbolMap symbol_map_new();
 void symbol_map_free(SymbolMap* map);
 
 bool symbol_define_var(SymbolMap *map, VarDeclStmt *var, bool is_builtin);
+bool symbol_define_var_with_type(SymbolMap *map, VarDeclStmt *var, bool is_builtin, ManoType type);
 bool symbol_define_function(SymbolMap *map, FunDeclStmt *fun, bool is_builtin);
 bool symbol_define_struct(SymbolMap *map, StructDeclStmt *str, bool is_builtin);
 bool symbol_exists(SymbolMap *map, StringSlice str, bool is_builtin);

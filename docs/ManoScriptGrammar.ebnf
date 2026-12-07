@@ -1,7 +1,7 @@
 program = { decl | stmt } ;
 
 decl = var_decl | fun_decl;
-var_decl = "var" , IDENTIFIER , ":" , type , [ "=" , expr] , ";" ;
+var_decl = "var" , IDENTIFIER , [ ":" , type ] , [ "=" , expr] , ";" ;
 fun_decl = "fun" , IDENTIFIER , "(" , [ IDENTIFIER , ":", type ] , { "," , IDENTIFIER , ":", type } , ")" , [ "->" , IDENTIFIER , ":" , type ] , block ; 
 struct_decl = "struct" , IDENTIFIER , "{", [ struct_field , { "," , struct_field} ] , "}" ;
 struct_field = IDENTIFIER , ":" , type , ";" ;

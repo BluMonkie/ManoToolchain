@@ -130,17 +130,39 @@ static void analyze_var_decl(AnalyzerState *state, VarDeclStmt *stmt) {
         error(state, stmt->identifier->lexeme.line, "'%.*s' already defined in scope, previous definition at line %d", name.len, name.start, symbol_get_symbol(state->symbols, name, state->is_builtin)->var.stmt->identifier->lexeme.line);
         return;
     }
-    symbol_define_var(state->symbols, stmt, state->is_builtin);
-    Symbol *sym = symbol_get_symbol(state->symbols, stmt->identifier->lexeme, state->is_builtin);
-    if (stmt->initializer != nullptr) {
+
+    if (stmt->type == nullptr && stmt->initializer == nullptr) {
+        error(state, stmt->identifier->lexeme.line, "cannot infer type for %.*s, no initializer is provided", name.len, name.start);
+        return;
+    }
+
+    if (stmt->type == nullptr) {
+        // If inference is required
         ManoType expr_type = stmt->initializer->type == EXPR_CONSTRUCT ? analyze_construct_expr(state, &stmt->initializer->construct) :analyze_expr(state, stmt->initializer);
+        
         if (stmt->initializer->type == EXPR_CONSTRUCT) {
             stmt->initializer->type_info = expr_type;
         }
 
-        if (expr_type.kind == TYPE_INVALID) return;
-        if (!coerce_types(symbol_get_symbol(state->symbols, stmt->identifier->lexeme, state->is_builtin)->var.type, expr_type)) {
-            error(state, stmt->identifier->lexeme.line, "type mismatch, expected %s, but expression evaluated to %s", get_type_name(state, sym->var.type), get_type_name(state, expr_type));
+        if (expr_type.kind == TYPE_VOID) {
+            error(state, stmt->identifier->lexeme.line, "cannot declare variable %.*s of type <void>", name.len, name.start);
+            return;
+        }
+
+        symbol_define_var_with_type(state->symbols, stmt, state->is_builtin, expr_type);
+    } else {
+        // Explicit type path
+        symbol_define_var(state->symbols, stmt, state->is_builtin);
+        Symbol *sym = symbol_get_symbol(state->symbols, stmt->identifier->lexeme, state->is_builtin);
+        if (stmt->initializer != nullptr) {
+            ManoType expr_type = stmt->initializer->type == EXPR_CONSTRUCT ? analyze_construct_expr(state, &stmt->initializer->construct) :analyze_expr(state, stmt->initializer);
+            if (stmt->initializer->type == EXPR_CONSTRUCT) {
+                stmt->initializer->type_info = expr_type;
+            }
+    
+            if (expr_type.kind != TYPE_INVALID && !coerce_types(symbol_get_symbol(state->symbols, stmt->identifier->lexeme, state->is_builtin)->var.type, expr_type)) {
+                error(state, stmt->identifier->lexeme.line, "type mismatch, expected %s, but expression evaluated to %s", get_type_name(state, sym->var.type), get_type_name(state, expr_type));
+            }
         }
     }
 
