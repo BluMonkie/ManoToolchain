@@ -30,6 +30,8 @@ static TypeAst parse_primary_type(ParserState *state);
 
 static Expr parse_expr(ParserState *state);
 static Expr parse_assignment(ParserState *state);
+static Expr parse_logical_or(ParserState *state);
+static Expr parse_logical_and(ParserState *state);
 static Expr parse_comparison(ParserState *state);
 static Expr parse_bitwise_expr(ParserState *state);
 static Expr parse_shift_expr(ParserState *state);
@@ -483,7 +485,7 @@ static Expr parse_expr(ParserState *state) {
 }
 
 static Expr parse_assignment(ParserState *state) {
-    Expr expr = parse_comparison(state);
+    Expr expr = parse_logical_or(state);
 
     if (match(state, TOKEN_EQUAL)) {
         Expr assgn = parse_assignment(state);
@@ -493,6 +495,61 @@ static Expr parse_assignment(ParserState *state) {
             .assignment = {
                 .lhs = arena_alloc_type(&state->arena, sizeof(expr), &expr),
                 .value = arena_alloc_type(&state->arena, sizeof(expr), &assgn),
+            },
+            .lexeme = {
+                .start = expr.lexeme.start,
+                .len = previous(state)->lexeme.start - expr.lexeme.start + previous(state)->lexeme.len,
+                .line = expr.lexeme.line,
+            },
+        };
+    }
+
+    return expr;
+}
+
+static Expr parse_logical_or(ParserState *state) {
+    Expr expr = parse_logical_and(state);
+
+    while (match(state, TOKEN_PIPE_PIPE)) {
+        Token *op = previous(state);
+        Expr expr2 = parse_logical_and(state);
+
+        expr = (Expr) {
+            .type = EXPR_BINARY,
+            .lexeme = {
+                .start = expr.lexeme.start,
+                .len = previous(state)->lexeme.start - expr.lexeme.start + previous(state)->lexeme.len,
+                .line = expr.lexeme.line,
+            },
+            .binary = {
+                .left = arena_alloc_type(&state->arena, sizeof(expr), &expr),
+                .op = op,
+                .right = arena_alloc_type(&state->arena, sizeof(expr2), &expr2),
+            }
+        };
+    }
+
+    return expr;
+}
+
+static Expr parse_logical_and(ParserState *state) {
+    Expr expr = parse_comparison(state);
+
+    while (match(state, TOKEN_AMP_AMP)) {
+        Token *op = previous(state);
+        Expr expr2 = parse_comparison(state);
+
+        expr = (Expr) {
+            .type = EXPR_BINARY,
+            .lexeme = {
+                .start = expr.lexeme.start,
+                .len = previous(state)->lexeme.start - expr.lexeme.start + previous(state)->lexeme.len,
+                .line = expr.lexeme.line,
+            },
+            .binary = {
+                .left = arena_alloc_type(&state->arena, sizeof(expr), &expr),
+                .op = op,
+                .right = arena_alloc_type(&state->arena, sizeof(expr2), &expr2),
             }
         };
     }
@@ -653,7 +710,7 @@ static Expr parse_cast(ParserState *state) {
 }
 
 static Expr parse_unary(ParserState *state) {
-    if (check(state, TOKEN_PLUS) || check(state, TOKEN_MINUS) || check(state, TOKEN_TILDE) || check(state, TOKEN_STAR) || check(state, TOKEN_AMP)) {
+    if (check(state, TOKEN_PLUS) || check(state, TOKEN_MINUS) || check(state, TOKEN_TILDE) || check(state, TOKEN_STAR) || check(state, TOKEN_AMP) || check(state, TOKEN_BANG)) {
         Token *tok = advance(state);
 
         Expr expr = parse_unary(state);

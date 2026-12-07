@@ -40,6 +40,8 @@ static void emit_binary_sub_expr(CodegenState *state, const char *temp);
 static void emit_binary_and_expr(CodegenState *state, const char *temp);
 static void emit_binary_comp_expr(CodegenState *state, BinaryExpr *expr, const char *temp);
 static void emit_binary_arg_intr_expr(CodegenState *state, BinaryExpr *expr, const char *temp);
+static void emit_binary_logical_or(CodegenState *state, BinaryExpr *expr);
+static void emit_binary_logical_and(CodegenState *state, BinaryExpr *expr);
 static void emit_unary_expr(CodegenState *state, UnaryExpr *expr);
 static void emit_identifier_expr(CodegenState *state, IdentifierExpr *expr);
 static void emit_literal_expr(CodegenState *state, LiteralExpr *expr);
@@ -58,6 +60,7 @@ static void emit_temp_data_section(CodegenState *state);
 static void emit_address_data_section(CodegenState *state);
 static void emit_function_section(CodegenState *state);
 
+static void set_pending_label(CodegenState *state, const char *label);
 static void emit(CodegenState *state, ManoInst inst);
 static bool get_address_of_expr(CodegenState *state, Expr *expr, const char **out);
 static void emit_memcpy_from_address(CodegenState *state, const char *src, const char *dest, size_t N);
@@ -196,12 +199,12 @@ static void emit_if_inst(CodegenState *state, IfStmt *stmt) {
         .type = INST_MEM_BUN,
         .comment = debug_message(state, "end if"),
     });
-    state->pending_label = then_l;
+    set_pending_label(state, then_l);
     emit_stmt_inst(state, stmt->then_arm);
 
     const char *end_l = get_next_label_immediate(state);
     ((ManoInst *) vector_at(&state->instructions, bun_idx))->argument = end_l;
-    state->pending_label = end_l;
+    set_pending_label(state, end_l);
 }
 
 static void emit_while_inst(CodegenState *state, WhileStmt *stmt) {
@@ -209,7 +212,7 @@ static void emit_while_inst(CodegenState *state, WhileStmt *stmt) {
     const char *loop_l = get_next_label(state);
     const char *endl_l = get_next_label(state);
 
-    state->pending_label = start_l;
+    set_pending_label(state, start_l);
     emit_expr_inst(state, stmt->condition);
     emit(state, (ManoInst) {
         .type = INST_REG_SZA,
@@ -230,7 +233,7 @@ static void emit_while_inst(CodegenState *state, WhileStmt *stmt) {
         .end = endl_l,
     });
     
-    state->pending_label = loop_l;
+    set_pending_label(state, loop_l);
     emit_stmt_inst(state, stmt->body);
 
     state->loop_labels.size--;
@@ -241,7 +244,7 @@ static void emit_while_inst(CodegenState *state, WhileStmt *stmt) {
         .comment = debug_message(state, "repeat while loop"),
     });
 
-    state->pending_label = endl_l;
+    set_pending_label(state, endl_l);
 
 }
 
@@ -569,6 +572,14 @@ static void emit_assignment_expr(CodegenState *state, AssignmentExpr *expr) {
 }
 
 static void emit_binary_expr(CodegenState *state, BinaryExpr *expr) {
+    if (expr->op->type == TOKEN_AMP_AMP) {
+        emit_binary_logical_and(state, expr);
+        return;
+    } else if (expr->op->type == TOKEN_PIPE_PIPE) {
+        emit_binary_logical_or(state, expr);
+        return;
+    }
+
     emit_expr_inst(state, expr->left);
     
     const char *temp = get_next_temporary(state);
@@ -742,6 +753,45 @@ static void emit_binary_arg_intr_expr(CodegenState *state, BinaryExpr *expr, con
     pop_temporary(state);
 }
 
+static void emit_binary_logical_or(CodegenState *state, BinaryExpr *expr) {
+    const char *end_l = get_next_label(state);
+
+    emit_expr_inst(state, expr->left);
+
+    emit(state, (ManoInst) {
+        .type = INST_REG_SZA,
+    });
+    emit(state, (ManoInst) {
+        .type = INST_MEM_BUN,
+        .argument = end_l,
+    });
+    emit_expr_inst(state, expr->right);
+    set_pending_label(state, end_l);
+}
+
+static void emit_binary_logical_and(CodegenState *state, BinaryExpr *expr) {
+    const char *true_l = get_next_label(state);
+    const char *end_l = get_next_label(state);
+
+    emit_expr_inst(state, expr->left);
+
+    emit(state, (ManoInst) {
+        .type = INST_REG_SZA,
+    });
+    emit(state, (ManoInst) {
+        .type = INST_MEM_BUN,
+        .argument = true_l,
+    });
+    emit(state, (ManoInst) {
+        .type = INST_MEM_BUN,
+        .argument = end_l,
+    });
+    
+    set_pending_label(state, true_l);
+    emit_expr_inst(state, expr->right);
+    set_pending_label(state, end_l);
+}
+
 static void emit_unary_expr(CodegenState *state, UnaryExpr *expr) {
     if (expr->op->type == TOKEN_AMP) {
         Expr *inner = expr->operand;
@@ -797,6 +847,18 @@ static void emit_unary_expr(CodegenState *state, UnaryExpr *expr) {
             });
             pop_temporary(state);
             break;
+        case TOKEN_BANG: {
+            const char *true_c = symbol_get_map_const_number(state->symbols, 1);
+
+            emit(state, (ManoInst) {
+                .type = INST_REG_CMA,
+            });
+            emit(state, (ManoInst) {
+                .type = INST_MEM_AND,
+                .argument = true_c,
+            });
+            break;
+        }
         default:
             assert(0 && "Unreachable code\n");
     }
@@ -1131,7 +1193,7 @@ static void emit_cast_expr(CodegenState *state, CastExpr *expr) {
             .argument = true_c,
             .label = true_l,
         });
-        state->pending_label = end_l;
+        set_pending_label(state, end_l);
     }
 }
 
@@ -1336,13 +1398,6 @@ static void emit_function_section(CodegenState *state) {
         state->fun_label = fun_end_l;
         emit_block_inst(state, stmt->body);
 
-        if (state->pending_label != nullptr) {
-            // Attach the pending label to a dummy instruction
-            emit(state, (ManoInst) {
-                .type = INST_REG_CLE,
-            });
-        }
-
         if (should_load) {
             emit(state, (ManoInst) {
                 .type = INST_MEM_LDA,
@@ -1499,12 +1554,25 @@ static const char *pop_temporary(CodegenState *state) {
     return vector_at(&state->temporaries, --state->temp_depth);
 }
 
+static void set_pending_label(CodegenState *state, const char *label) {
+    if (state->pending_label != nullptr) {
+        emit(state, (ManoInst) { .type = INST_REG_CLE }); // Flushes previous pending_label onto CLE
+    }
+    state->pending_label = label;
+}
+
 static void emit(CodegenState *state, ManoInst inst) {
     if (state->pending_label != nullptr) {
-        assert(inst.label == nullptr && "Pending label collided with explicit instruction label!");
-
-        inst.label = state->pending_label;
+        const char *temp = state->pending_label;
         state->pending_label = nullptr;
+        if (inst.label == nullptr) {
+            inst.label = temp;
+        } else {
+            emit(state, (ManoInst) {
+                .type = INST_REG_CLE,
+                .label = temp,
+            });
+        }
     }
     vector_push(&state->instructions, &inst);
 }

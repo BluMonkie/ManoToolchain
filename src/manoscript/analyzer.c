@@ -470,6 +470,11 @@ static ManoType analyze_unary_expr(AnalyzerState *state, UnaryExpr *expr) {
             return INVALID_TYPE;
         }
         inner_type = *inner_type.pointer.type;
+    } else if (expr->op->type == TOKEN_BANG) {
+        if (inner_type.kind != TYPE_PRIMITIVE || inner_type.primitive != PRIMITIVE_BOOL) {
+            error(state, expr->op->lexeme.line, "cannot apply logical not (!) operator to %s, it may only be applied to bool", get_type_name(state, inner_type));
+            return INVALID_TYPE;
+        }
     }
 
     return inner_type;
@@ -752,6 +757,7 @@ static ManoType analyze_binary_expr(AnalyzerState *state, BinaryExpr *expr) {
         error(state, expr->op->lexeme.line, "type mismatch, operator '%.*s' not applicable on operands of type '%s' and '%s'", expr->op->lexeme.len, expr->op->lexeme.start, get_type_name(state, t1), get_type_name(state, t2));
         return INVALID_TYPE;
     }
+    
     if (t1.kind == TYPE_PRIMITIVE && t1.primitive != t2.primitive) {
         error(state, expr->op->lexeme.line, "type mismatch, operator '%.*s' not applicable on operands of type '%s' and '%s'", expr->op->lexeme.len, expr->op->lexeme.start, get_type_name(state, t1), get_type_name(state, t2));
         return INVALID_TYPE;
@@ -779,6 +785,13 @@ static ManoType analyze_binary_expr(AnalyzerState *state, BinaryExpr *expr) {
                 .kind = TYPE_PRIMITIVE,
                 .primitive = PRIMITIVE_BOOL,
             };
+        case TOKEN_AMP_AMP:
+        case TOKEN_PIPE_PIPE:
+            if (t1.primitive != PRIMITIVE_BOOL) {
+                error(state, expr->op->lexeme.line, "type mismatch, operator '%.*s' not applicable on operands of type '%s' and '%s'", expr->op->lexeme.len, expr->op->lexeme.start, get_type_name(state, t1), get_type_name(state, t2));
+                return INVALID_TYPE;
+            }
+            return t1;
         default:
             assert(0 && "Unreachable code");
     }

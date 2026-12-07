@@ -126,13 +126,23 @@ static void scan_token(LexerState *state) {
         case '!':
             if (match(state, '=')) {
                 add_token(state, TOKEN_BANG_EQUAL);
+            } else {
+                add_token(state, TOKEN_BANG);
             }
             break;
         case '&':
-            add_token(state, TOKEN_AMP);
+            if (match(state, '&')) {
+                add_token(state, TOKEN_AMP_AMP);
+            } else {
+                add_token(state, TOKEN_AMP);
+            }
             break;
         case '|':
-            add_token(state, TOKEN_PIPE);
+            if (match(state, '|')) {
+                add_token(state, TOKEN_PIPE_PIPE);
+            } else {
+                add_token(state, TOKEN_PIPE);
+            }
             break;
         case '^':
             add_token(state, TOKEN_CARET);

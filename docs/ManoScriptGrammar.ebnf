@@ -16,14 +16,16 @@ return_stmt = "return" , ";";
 expr_stmt = expr , ";" ;
 
 expr = assignment ;
-assignment = comparison , [ "=" , assignment] ;
+assignment = logical_or , [ "=" , assignment] ;
+logical_or = logical_and , { "||" , logical_and } ;
+logical_and = comparison , { "&&" , comparison } ;
 comparison = bitwise , [ ( "<" | "<=" | ">" | ">=" | "==" | "!=" ) , bitwise ] ;
 bitwise = shift , { ( "|" | "&" | "^" ) , shift } ;
 shift = term , { ( "<<" | ">>" ) , term } ;
 term = factor , { ( "+" | "-" ) , factor } ;
 factor = cast , { ( "*" | "/" | "%") , cast } ;
 cast = unary , { "as" , type} ;
-unary = ( "+" | "-" | "~" | "*" | "&" ) , unary | postfix ;
+unary = ( "+" | "-" | "~" | "*" | "&" | "!" ) , unary | postfix ;
 postfix = primary , { ( "(" , [ expr , { "," , expr } ] , ")" ) | ( "[" , ( expr | (expr , ".." , expr) ) , "]" ) | ("." , IDENTIFIER ) } ;
 primary = "(" , expr , ")" | LITERAL | [ "@" ] , IDENTIFIER , ( IDENTIFIER , "{" , "}" );
 type = type_postfix;
