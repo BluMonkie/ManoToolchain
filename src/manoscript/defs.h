@@ -39,7 +39,7 @@ typedef enum {
     TOKEN_TRUE, TOKEN_FALSE, TOKEN_AS, TOKEN_BREAK, TOKEN_CONTINUE, TOKEN_RETURN,
     
     // Punctuation
-    TOKEN_COMMA, TOKEN_DOT,
+    TOKEN_COMMA, TOKEN_DOT, TOKEN_DOT_DOT,
     TOKEN_COLON, TOKEN_SEMICOLON,
     TOKEN_LEFT_PAREN, TOKEN_RIGHT_PAREN,
     TOKEN_LEFT_BRACE, TOKEN_RIGHT_BRACE,
@@ -83,6 +83,7 @@ static inline const char *token_type_lexeme(TokenType type) {
         [TOKEN_GREATER_GREATER]= ">>",
         [TOKEN_COMMA]         = ",",
         [TOKEN_DOT]           = ".",
+        [TOKEN_DOT_DOT]       = "..",
         [TOKEN_ARROW]         = "->",
 
         [TOKEN_AT]            = "@",

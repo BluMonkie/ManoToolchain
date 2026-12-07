@@ -162,7 +162,11 @@ static void scan_token(LexerState *state) {
             add_token(state, TOKEN_COMMA);
             break;
         case '.':
-            add_token(state, TOKEN_DOT);
+            if (match(state, '.')) {
+                add_token(state, TOKEN_DOT_DOT);
+            } else {
+                add_token(state, TOKEN_DOT);
+            }
             break;
         case ':':
             add_token(state, TOKEN_COLON);

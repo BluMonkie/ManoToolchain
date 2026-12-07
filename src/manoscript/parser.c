@@ -719,6 +719,26 @@ static Expr parse_call(ParserState *state, Expr expr) {
 
 static Expr parse_index(ParserState *state, Expr expr) {
     Expr idx = parse_expr(state);
+
+    Expr *idx_p = arena_alloc_type(&state->arena, sizeof(idx), &idx);
+    Expr *range = nullptr;
+
+    if (match(state, TOKEN_DOT_DOT)) {
+        idx = parse_expr(state);
+
+        range = arena_alloc_type(&state->arena, sizeof(Expr), &(Expr) {
+            .type = EXPR_RANGE,
+            .range = {
+                .lhs = idx_p,
+                .rhs = arena_alloc_type(&state->arena, sizeof(idx), &idx),
+            },
+            .lexeme = {
+                .start = idx_p->lexeme.start,
+                .len = previous(state)->lexeme.start - expr.lexeme.start + previous(state)->lexeme.len,
+                .line = idx_p->lexeme.line,
+            }
+        });
+    }
     consume(state, TOKEN_RIGHT_BRACKET);
 
     return (Expr) {
@@ -730,7 +750,7 @@ static Expr parse_index(ParserState *state, Expr expr) {
         },
         .index = {
             .lhs = arena_alloc_type(&state->arena, sizeof(expr), &expr),
-            .idx = arena_alloc_type(&state->arena, sizeof(idx), &idx),
+            .idx = range == nullptr ? idx_p : range,
         }
     };
 }

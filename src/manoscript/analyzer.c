@@ -368,7 +368,9 @@ static ManoType analyze_expr(AnalyzerState *state, Expr *expr) {
         case EXPR_BINARY:
             type = analyze_binary_expr(state, &expr->binary);
             break;
-    }
+        case EXPR_RANGE:
+            assert(0 && "Unreachable code!");
+        }
 
     expr->type_info = type;
     return type;
@@ -572,9 +574,23 @@ static ManoType analyze_index_expr(AnalyzerState *state, IndexExpr *expr) {
         return INVALID_TYPE;
     }
 
+    if (expr->idx->type == EXPR_RANGE) {
+        ManoType t1 = analyze_expr(state, expr->idx->range.lhs);
+        ManoType t2 = analyze_expr(state, expr->idx->range.rhs);
+
+        if (t1.kind != TYPE_PRIMITIVE || t2.kind != TYPE_PRIMITIVE) {
+            error(state, expr->lhs->lexeme.line, "invalid index range %.*s, lhs and rhs must be number but got %s and %s", expr->idx->lexeme.len, expr->idx->lexeme.start, get_type_name(state, t1), get_type_name(state, t2));
+            return INVALID_TYPE;
+        }
+
+        ManoType slice = lhs;
+        lhs.array.is_slice = true;
+        return slice;
+    }
+
     ManoType idx = analyze_expr(state, expr->idx);
     if (idx.kind != TYPE_PRIMITIVE) {
-        error(state, expr->lhs->lexeme.line, "invalid index %.*s, index must be number", expr->idx->lexeme.len, expr->idx->lexeme.start);
+        error(state, expr->lhs->lexeme.line, "invalid index %.*s, index must be number but got %s", expr->idx->lexeme.len, expr->idx->lexeme.start, get_type_name(state, idx));
         return INVALID_TYPE;
     }
     

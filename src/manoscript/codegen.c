@@ -32,6 +32,7 @@ static void emit_continue_inst(CodegenState *state);
 static void emit_return_inst(CodegenState *state);
 
 static void emit_expr_inst(CodegenState *state, Expr *expr);
+static void emit_expr_into(CodegenState *state, Expr *expr, ManoType *target_type, const char *dest_direct, const char *dest_addr);
 static void emit_assignment_expr(CodegenState *state, AssignmentExpr *expr);
 static void emit_binary_expr(CodegenState *state, BinaryExpr *expr);
 static void emit_binary_add_expr(CodegenState *state, const char *temp);
@@ -43,6 +44,7 @@ static void emit_unary_expr(CodegenState *state, UnaryExpr *expr);
 static void emit_identifier_expr(CodegenState *state, IdentifierExpr *expr);
 static void emit_literal_expr(CodegenState *state, LiteralExpr *expr);
 static void emit_call_expr(CodegenState *state, CallExpr *expr);
+static void emit_slice_expr(CodegenState *state, IndexExpr *expr, const char *dest);
 static void emit_index_expr(CodegenState *state, IndexExpr *expr);
 static void emit_property_expr(CodegenState *state, PropertyExpr *expr);
 static void emit_construct_expr_into(CodegenState *state, ConstructExpr *expr, const char *dest);
@@ -160,49 +162,11 @@ static void emit_stmt_inst(CodegenState *state, Stmt *stmt) {
 
 static void emit_var_decl_inst(CodegenState *state, VarDeclStmt *stmt) {
     if (stmt->initializer != nullptr) {
-        Expr *init = stmt->initializer;
+        Symbol *sym = stmt->sym;
+        int type_size = get_type_size(sym->var.type);
+        const char *dest_addr = type_size == 1 ? nullptr : symbol_get_map_address(state->symbols, sym->mangled);
 
-        // if rhs is a constructor initialize it in place
-        if (init->type == EXPR_CONSTRUCT) {
-            emit_construct_expr_into(state, &init->construct, symbol_get_map_address(state->symbols, stmt->sym->mangled));
-            return;
-        }
-
-        ManoType var_type = stmt->sym->var.type;
-        if (var_type.kind == TYPE_ARRAY && var_type.array.is_slice && !stmt->initializer->type_info.array.is_slice) {
-            const char *src;
-            bool needs_cleanup = get_address_of_expr(state, stmt->initializer, &src);
-            emit_arr_to_slice(state, src, stmt->initializer->type_info.array.size, symbol_get_map_address(state->symbols, stmt->sym->mangled));
-            if (needs_cleanup) pop_temporary(state);
-            return;
-        }
-
-        int type_size = get_type_size(stmt->initializer->type_info);
-
-        // Copy using AC
-        if (type_size == 1) {
-            emit_expr_inst(state, stmt->initializer);
-            Symbol *sym = stmt->sym;
-            emit(state, (ManoInst) {
-                .type = INST_MEM_STA,
-                .argument = sym->mangled,
-                .comment = debug_message(state, "expr -> %.*s", stmt->identifier->lexeme.len, stmt->identifier->lexeme.start),
-            });
-
-            return;
-        }
-
-        // Otherwise memcpy
-        const char *l_address = symbol_get_map_address(state->symbols, stmt->sym->mangled);
-        const char *r_address;
-        bool r_is_temporary = get_address_of_expr(state, init, &r_address);
-        
-        if (init->type == EXPR_CALL || init->type == EXPR_ASSIGNMENT) {
-            emit_expr_inst(state, init);
-        }
-        emit_memcpy_from_address(state, r_address, l_address, type_size);
-
-        if (r_is_temporary) pop_temporary(state);
+        emit_expr_into(state, stmt->initializer, &sym->var.type, sym->mangled, dest_addr);
     }
 }
 
@@ -350,8 +314,59 @@ static void emit_expr_inst(CodegenState *state, Expr *expr) {
             emit_cast_expr(state, &expr->cast);
             break;
         case EXPR_CONSTRUCT:
+        case EXPR_RANGE:
             assert(0 && "Unreachable code!");
         }
+}
+
+static void emit_expr_into(CodegenState *state, Expr *expr, ManoType *target_type, const char *dest_direct, const char *dest_addr) {
+    // if rhs is a constructor initialize it in place
+    if (expr->type == EXPR_CONSTRUCT) {
+        emit_construct_expr_into(state, &expr->construct, dest_addr);
+        return;
+    }
+
+    // If rhs is array with range
+    if (expr->type_info.kind == TYPE_ARRAY && expr->type == EXPR_INDEX && expr->index.idx->type == EXPR_RANGE) {
+        emit_slice_expr(state, &expr->index, dest_addr);
+        return;
+    }
+    
+    // Array to slice coercion
+    if (target_type->kind == TYPE_ARRAY && target_type->array.is_slice && expr->type_info.kind == TYPE_ARRAY && !expr->type_info.array.is_slice) {
+        const char *src;
+        bool needs_cleanup = get_address_of_expr(state, expr, &src);
+        if (expr->type == EXPR_CALL || expr->type == EXPR_ASSIGNMENT) emit_expr_inst(state, expr);
+        emit_arr_to_slice(state, src, expr->type_info.array.size, dest_addr);
+        if (needs_cleanup) pop_temporary(state);
+        return;
+    }
+    
+    int type_size = get_type_size(*target_type);
+
+    // Store directly using AC
+    if (type_size == 1) {
+        emit_expr_inst(state, expr);
+        emit(state, (ManoInst) {
+            .type = INST_MEM_STA,
+            .argument = dest_direct ? dest_direct : dest_addr,
+            .indirect = dest_direct == nullptr,
+            // .comment = debug_message(state, "expr -> %.*s", stmt->identifier->lexeme.len, stmt->identifier->lexeme.start),
+        });
+
+        return;
+    }
+    
+    // memcpy
+    const char *r_address;
+    bool r_is_temporary = get_address_of_expr(state, expr, &r_address);
+    
+    if (expr->type == EXPR_CALL || expr->type == EXPR_ASSIGNMENT) {
+        emit_expr_inst(state, expr);
+    }
+    emit_memcpy_from_address(state, r_address, dest_addr, type_size);
+
+    if (r_is_temporary) pop_temporary(state);
 }
 
 static void emit_offset_address(CodegenState *state, const char *addr, size_t offset, const char *temp) {
@@ -452,7 +467,7 @@ static void emit_scale_ac(CodegenState *state, uint16_t amt) {
     pop_temporary(state);
 }
 
-static void emit_index_address(CodegenState *state, IndexExpr *expr, const char *temp) {
+static void emit_index_base_address(CodegenState *state, IndexExpr *expr, const char *temp) {
     Expr *lhs = expr->lhs;
 
     if (lhs->type == EXPR_CALL || lhs->type == EXPR_ASSIGNMENT) {
@@ -492,6 +507,10 @@ static void emit_index_address(CodegenState *state, IndexExpr *expr, const char 
         .type = INST_MEM_STA,
         .argument = temp,
     });
+}
+
+static void emit_index_address(CodegenState *state, IndexExpr *expr, const char *temp) {
+    emit_index_base_address(state, expr, temp);
 
     emit_expr_inst(state, expr->idx);
     emit_scale_ac(state, get_type_size(*expr->lhs->type_info.array.type));
@@ -510,68 +529,27 @@ static void emit_index_address(CodegenState *state, IndexExpr *expr, const char 
 static void emit_assignment_expr(CodegenState *state, AssignmentExpr *expr) {
     Expr *lhs = expr->lhs;
     Expr *rhs = expr->value;
-    int type_size = get_type_size(expr->lhs->type_info);
+    int type_size = get_type_size(lhs->type_info);    
 
-    // Simple assignment (identifier lvalue and type size == 1)
-    if (expr->lhs->type == EXPR_IDENTIFIER && type_size == 1 && rhs->type != EXPR_CONSTRUCT) {
-        emit_expr_inst(state, expr->value);
+    const char *direct = nullptr;
+    const char *addr = nullptr;
+    bool needs_cleanup = false;
 
-        emit(state, (ManoInst) {
-            .type = INST_MEM_STA,
-            .argument = expr->lhs->identifier.sym->mangled,
-            .comment = debug_message(state, "%.*s = AC", expr->lhs->lexeme.len, expr->lhs->lexeme.start),
-        });
-        return;
-    }
-    
-    // Otherwise assign using lvalue address (indirect)
-    const char *l_address;
-    bool l_is_temporary = get_address_of_expr(state, lhs, &l_address);
-
-    // If rhs is a construct, initialize it in place
-    if (rhs->type == EXPR_CONSTRUCT) {
-        emit_construct_expr_into(state, &rhs->construct, l_address);
-
-        if (l_is_temporary) pop_temporary(state);
-        return;
+    if (lhs->type == EXPR_IDENTIFIER) {
+        if (type_size == 1) {
+            direct = lhs->identifier.sym->mangled;
+        } else {
+            addr = symbol_get_map_address(state->symbols, lhs->identifier.sym->mangled);
+        }
+    } else {
+        needs_cleanup = get_address_of_expr(state, lhs, &addr);
     }
 
+    emit_expr_into(state, rhs, &lhs->type_info, direct, addr);
     
-    // Directly store using AC if size == 1
-    if (type_size == 1) {
-        emit_expr_inst(state, expr->value);
-        emit(state, (ManoInst) {
-            .type = INST_MEM_STA,
-            .argument = l_address,
-            .indirect = true,
-            .comment = debug_message(state, "%.*s = AC", expr->lhs->lexeme.len, expr->lhs->lexeme.start),
-        });
-        
-        if (l_is_temporary) pop_temporary(state);
-        
-        return;
+    if (needs_cleanup && addr != nullptr) {
+        pop_temporary(state);
     }
-
-    const char *r_address;
-    bool r_is_temporary = get_address_of_expr(state, rhs, &r_address);
-    
-    // If array is to be coerced into slice
-    if (lhs->type_info.kind == TYPE_ARRAY && lhs->type_info.array.is_slice && !rhs->type_info.array.is_slice) {
-        emit_arr_to_slice(state, r_address, rhs->type_info.array.size, l_address);
-        if (l_is_temporary) pop_temporary(state);
-        if (r_is_temporary) pop_temporary(state);
-        return;
-    }
-    
-    // Otherwise memcpy it
-    if (rhs->type == EXPR_CALL || rhs->type == EXPR_ASSIGNMENT) {
-        emit_expr_inst(state, rhs);
-    }
-    emit_memcpy_from_address(state, r_address, l_address, type_size);
-    
-    
-    if (l_is_temporary) pop_temporary(state);
-    if (r_is_temporary) pop_temporary(state);
 }
 
 static void emit_binary_expr(CodegenState *state, BinaryExpr *expr) {
@@ -894,6 +872,40 @@ static void emit_len_call_expr(CodegenState *state, CallExpr *expr) {
     }
 }
 
+static bool has_call_expr(Expr *expr) {
+    switch (expr->type) {
+        case EXPR_BINARY:
+            return has_call_expr(expr->binary.left) || has_call_expr(expr->binary.right);
+        case EXPR_UNARY:
+            return has_call_expr(expr->unary.operand);
+        case EXPR_GROUPING:
+            return has_call_expr(expr->grouping.expr);
+        case EXPR_ASSIGNMENT:
+            return has_call_expr(expr->assignment.lhs) || has_call_expr(expr->assignment.value);
+        case EXPR_INDEX:
+            return has_call_expr(expr->index.lhs) || has_call_expr(expr->index.idx);
+        case EXPR_PROPERTY:
+            return has_call_expr(expr->property.lhs);
+        case EXPR_CONSTRUCT: {
+            for (size_t i = 0; i < expr->construct.parameters.size; i++) {
+                if (has_call_expr(((ConstructParameter *) vector_at(&expr->construct.parameters, i))->value)) return true;
+            }
+            return false;
+        }
+        case EXPR_CAST:
+            return has_call_expr(expr->cast.lhs);
+        case EXPR_RANGE:
+            return has_call_expr(expr->range.lhs) || has_call_expr(expr->range.rhs);
+        case EXPR_IDENTIFIER:
+        case EXPR_LITERAL:
+            return false;
+        case EXPR_CALL:
+            return true;
+        default:
+            return false;
+    }
+}
+
 static void emit_call_expr(CodegenState *state, CallExpr *expr) {
     StringSlice name = expr->callee->identifier.id->lexeme;
     if (expr->callee->identifier.builtin && name.len == 3 && strncmp(name.start, "len", 3) == 0) {
@@ -903,84 +915,63 @@ static void emit_call_expr(CodegenState *state, CallExpr *expr) {
 
     Symbol *sym = expr->sym;
     SymbolFun *sym_fun = &sym->fun;
+    Vector temps = vector_new(sizeof(char *));
 
     for (size_t i = 0; i < expr->arguments.size; i++) {
         Expr *arg = vector_at(&expr->arguments, i);
 
-        if (arg->type == EXPR_CONSTRUCT) {
-            // we'll expand it in pass 2, do nothing for now
-            continue;
+        if (!has_call_expr(arg)) continue;
+
+        Symbol *param_sym = *((Symbol **) vector_at(&sym_fun->params, i));
+        int type_size = get_type_size(param_sym->var.type);
+
+        const char *temp = get_next_temporary(state);
+        for (int j = 1; j < type_size; j++) {
+            get_next_temporary(state);
         }
 
-        // Just put the value into temp
-        if (get_type_size(arg->type_info) == 1) {
-            emit_expr_inst(state, arg);
-            emit(state, (ManoInst) {
-                .type = INST_MEM_STA,
-                .argument = get_next_temporary(state),
-            });
-
-            continue;
-        }
-
-        // Otherwise put the address of the value into temp
-        const char *addr;
-        bool is_temp = get_address_of_expr(state, arg, &addr);
-
-        // We need it in temp anyway, so if its not in one then put it in one
-        if (!is_temp) {
-            emit(state, (ManoInst) {
-                .type = INST_MEM_LDA,
-                .argument = addr,
-            });
-            emit(state, (ManoInst) {
-                .type = INST_MEM_STA,
-                .argument = get_next_temporary(state),
-            });
-        }
+        vector_push(&temps, &temp);
+        emit_expr_into(state, arg, &param_sym->var.type, temp, type_size == 1 ? nullptr : symbol_get_map_address(state->symbols, temp));
     }
 
     for (size_t i = sym_fun->params.size; i > 0; i--) {
+        Expr *arg = vector_at(&expr->arguments, i - 1);
         Symbol *param_sym = *((Symbol **) vector_at(&sym_fun->params, i - 1));
         int type_size = get_type_size(param_sym->var.type);
-        Expr *arg = vector_at(&expr->arguments, i - 1);
 
-        // If arg is a constructor initialize it in place
-        if (arg->type == EXPR_CONSTRUCT) {
-            emit_construct_expr_into(state, &arg->construct, symbol_get_map_address(state->symbols, param_sym->mangled));
+        if (!has_call_expr(arg)) {
+            emit_expr_into(state, arg, &param_sym->var.type, param_sym->mangled, type_size == 1 ? nullptr : symbol_get_map_address(state->symbols, param_sym->mangled));
             continue;
         }
 
-        if (param_sym->var.type.kind == TYPE_ARRAY && param_sym->var.type.array.is_slice && !arg->type_info.array.is_slice) {
-            const char *src = pop_temporary(state);
-            get_next_temporary(state);
-            emit_arr_to_slice(state, src, arg->type_info.array.size, symbol_get_map_address(state->symbols, param_sym->mangled));
-            pop_temporary(state);
-            continue;
-        }
+        const char *temp;
+        vector_pop(&temps, &temp);
 
-        // Just copy using AC
         if (type_size == 1) {
             emit(state, (ManoInst) {
                 .type = INST_MEM_LDA,
-                .argument = pop_temporary(state),  
+                .argument = temp,
             });
             emit(state, (ManoInst) {
                 .type = INST_MEM_STA,
                 .argument = param_sym->mangled,
-                .comment = debug_message(state, "arg %.*s", param_sym->sym_name.len, param_sym->sym_name.start),
             });
 
+            pop_temporary(state);
             continue;
         }
 
-        if (arg->type == EXPR_CALL || arg->type == EXPR_ASSIGNMENT) {
-            emit_expr_inst(state, arg);
-        }
+        const char *temp_addr = symbol_get_map_address(state->symbols, temp);
+        const char *dest_addr = symbol_get_map_address(state->symbols, param_sym->mangled);
 
-        // Otherwise memcpy it from the address stored in temp
-        emit_memcpy_from_address(state, pop_temporary(state), symbol_get_map_address(state->symbols, param_sym->mangled), type_size);
+        emit_memcpy_from_address(state, temp_addr, dest_addr, type_size);
+
+        for (int j = 0; j < type_size; j++) {
+            pop_temporary(state);
+        }
     }
+
+    vector_free(&temps);
 
     emit(state, (ManoInst) {
         .type = INST_MEM_BSA,
@@ -989,8 +980,80 @@ static void emit_call_expr(CodegenState *state, CallExpr *expr) {
     });
 }
 
+static void emit_slice_expr(CodegenState *state, IndexExpr *expr, const char *dest) {
+    const char *base_addr = get_next_temporary(state);
+    const char *temp1 = get_next_temporary(state);
+    const char *temp2 = get_next_temporary(state);
+    const char *temp3 = get_next_temporary(state);
+
+    // Move dest to a temp slot cuz we modify it later
+    emit(state, (ManoInst) {
+        .type = INST_MEM_LDA,
+        .argument = dest,
+    });
+    emit(state, (ManoInst) {
+        .type = INST_MEM_STA,
+        .argument = temp1,
+    });
+    emit_index_base_address(state, expr, base_addr);
+
+    // Store lhs and -lhs
+    emit_expr_inst(state, expr->idx->range.lhs);
+    emit(state, (ManoInst) {
+        .type = INST_MEM_STA,
+        .argument = temp2,
+    });
+    emit(state, (ManoInst) {
+        .type = INST_REG_CMA,
+    });
+    emit(state, (ManoInst) {
+        .type = INST_REG_INC,
+    });
+    emit(state, (ManoInst) {
+        .type = INST_MEM_STA,
+        .argument = temp3,
+    });
+
+    emit(state, (ManoInst) {
+        .type = INST_MEM_LDA,
+        .argument = temp2,
+    });
+    emit_scale_ac(state, get_type_size(*expr->lhs->type_info.array.type));
+    emit(state, (ManoInst) {
+        .type = INST_MEM_ADD,
+        .argument = base_addr,
+    });
+    emit(state, (ManoInst) {
+        .type = INST_MEM_STA,
+        .argument = temp1,
+        .indirect = true,
+    });
+
+    emit(state, (ManoInst) {
+        .type = INST_MEM_ISZ,
+        .argument = temp1,
+    });
+
+    emit_expr_inst(state, expr->idx->range.rhs);
+    emit(state, (ManoInst) {
+        .type = INST_MEM_ADD,
+        .argument = temp3,
+    });
+    emit(state, (ManoInst) {
+        .type = INST_MEM_STA,
+        .argument = temp1,
+        .indirect = true,
+    });
+
+    pop_temporary(state);
+    pop_temporary(state);
+    pop_temporary(state);
+    pop_temporary(state);
+}
+
 static void emit_index_expr(CodegenState *state, IndexExpr *expr) {
     const char *temp = get_next_temporary(state);
+
     emit_index_address(state, expr, temp);
 
     emit(state, (ManoInst) {
@@ -1340,6 +1403,7 @@ static bool get_address_of_expr(CodegenState *state, Expr *expr, const char **ou
         case EXPR_CONSTRUCT:
         case EXPR_BINARY:
         case EXPR_CAST:
+        case EXPR_RANGE:
             assert(0 && "Unreachable code!");
         }
 

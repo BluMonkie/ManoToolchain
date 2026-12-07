@@ -59,6 +59,7 @@ static const char *const TOKEN_TYPE_NAMES[] = {
     // Punctuation
     [TOKEN_COMMA] = "TOKEN_COMMA",
     [TOKEN_DOT] = "TOKEN_DOT",
+    [TOKEN_DOT_DOT] = "TOKEN_DOT_DOT",
     [TOKEN_COLON] = "TOKEN_COLON",
     [TOKEN_SEMICOLON] = "TOKEN_SEMICOLON",
     [TOKEN_LEFT_PAREN] = "TOKEN_LEFT_PAREN",
@@ -150,7 +151,11 @@ static void format_type_ast(TypeAst *type, char *buf, size_t buf_size) {
         case TYPEAST_ARRAY: {
             char inner[192];
             format_type_ast(type->array.inner, inner, sizeof(inner));
-            snprintf(buf, buf_size, "%s[%zu]", inner, type->array.size);
+            if (type->array.is_slice) {
+                snprintf(buf, buf_size, "%s[]", inner);
+            } else {
+                snprintf(buf, buf_size, "%s[%zu]", inner, type->array.size);
+            }
             break;
         }
         default:
@@ -403,6 +408,31 @@ static void print_expr(FILE *stream, Expr *expr, const char *prefix, bool last) 
                 "%s%s", prefix, last ? "    " : "|   ");
 
             print_expr(stream, expr->cast.lhs, child_prefix, true);
+            break;
+        }
+
+        case EXPR_RANGE: {
+            print_node(stream, prefix, last, "Range");
+
+            char child_prefix[1024];
+            snprintf(child_prefix, sizeof(child_prefix),
+                "%s%s", prefix, last ? "    " : "|   ");
+
+            print_node(stream, child_prefix, false, "Start");
+            {
+                char lhs_prefix[2048];
+                snprintf(lhs_prefix, sizeof(lhs_prefix),
+                    "%s|   ", child_prefix);
+                print_expr(stream, expr->range.lhs, lhs_prefix, true);
+            }
+
+            print_node(stream, child_prefix, true, "End");
+            {
+                char rhs_prefix[2048];
+                snprintf(rhs_prefix, sizeof(rhs_prefix),
+                    "%s    ", child_prefix);
+                print_expr(stream, expr->range.rhs, rhs_prefix, true);
+            }
             break;
         }
     }
