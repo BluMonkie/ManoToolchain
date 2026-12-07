@@ -1,5 +1,6 @@
 #pragma once
 
+#include "common/vector.h"
 #include <stddef.h>
 #include <stdint.h>
 #include <stdbool.h>
@@ -31,7 +32,7 @@ typedef enum {
     TOKEN_AT,
     
     // Literals and identifiers
-    TOKEN_IDENTIFIER, TOKEN_NUMBER,
+    TOKEN_IDENTIFIER, TOKEN_NUMBER, TOKEN_STRING,
     
     // Keywords
     TOKEN_VAR, TOKEN_FUN, TOKEN_STRUCT, TOKEN_ASM, TOKEN_IF, TOKEN_ELSE, TOKEN_WHILE,
@@ -56,6 +57,7 @@ typedef struct {
             int64_t value;
             bool is_signed;
         } number;
+        Vector str;
     } data;
 } Token;
 
@@ -87,6 +89,7 @@ static inline const char *token_type_lexeme(TokenType type) {
 
         [TOKEN_IDENTIFIER]    = "identifier",
         [TOKEN_NUMBER]        = "number",
+        [TOKEN_STRING]        = "string",
 
         [TOKEN_VAR]           = "var",
         [TOKEN_FUN]           = "fun",

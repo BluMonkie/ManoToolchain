@@ -1,7 +1,6 @@
 #include <assert.h>
 #include <stdbool.h>
 #include <stddef.h>
-#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
@@ -29,7 +28,7 @@ static void scope_free(Scope *scope);
 SymbolMap symbol_map_new() {
     SymbolMap map = {
         .symbol_map = vector_new(sizeof(Symbol *)),
-        .const_map = vector_new(sizeof(ConstPair)),
+        .const_map = vector_new(sizeof(Constant)),
         .address_map = vector_new(sizeof(AddressEntry)),
         .arena = arena_new(),
     };
@@ -175,27 +174,56 @@ Symbol *symbol_get_symbol(SymbolMap *map, StringSlice str, bool is_builtin) {
     return nullptr;
 }
 
-const char *symbol_get_map_const(SymbolMap *map, int num) {
+const char *symbol_get_map_const_number(SymbolMap *map, int num) {
     for (size_t i = 0; i < map->const_map.size; i++) {
-        ConstPair *pair = vector_at(&map->const_map, i);
+        Constant *constant = vector_at(&map->const_map, i);
 
-        if (pair->value == num) {
-            return pair->mangled;
+        if (constant->type == CONST_NUM && constant->data.number == num) {
+            return constant->mangled;
         }
     }
 
     const char *mangled = next_const_sym(map);
 
-    char *value_str = arena_alloc(&map->arena, 16);
-    snprintf(value_str, 16, "%d", (int16_t)(uint16_t)num);
-
-    ConstPair pair = {
-        .value = num,
-        .value_str = value_str,
+    Constant constant = {
         .mangled = mangled,
+        .type = CONST_NUM,
+        .data = {
+            .number = num,
+        }
     };
 
-    vector_push(&map->const_map, &pair);
+    vector_push(&map->const_map, &constant);
+
+    return mangled;
+}
+
+const char *symbol_get_map_const_string(SymbolMap *map, Vector sb, StringSlice lexeme) {
+    for (size_t i = 0; i < map->const_map.size; i++) {
+        Constant *constant = vector_at(&map->const_map, i);
+
+        if (constant->type != CONST_STRING) continue;
+        Vector str = constant->data.string.value;
+
+        if (sb.size == str.size && strncmp(str.buffer, sb.buffer, sb.size) == 0) {
+            return constant->mangled;
+        }
+    }
+
+    const char *mangled = next_const_sym(map);
+
+    Constant constant = {
+        .mangled = mangled,
+        .type = CONST_STRING,
+        .data = {
+            .string = {
+                .value = sb,
+                .lexeme = lexeme,
+            },
+        },
+    };
+
+    vector_push(&map->const_map, &constant);
 
     return mangled;
 }

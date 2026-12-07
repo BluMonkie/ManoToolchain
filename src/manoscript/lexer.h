@@ -1,5 +1,6 @@
 #pragma once
 
+#include "common/arena.h"
 #include "defs.h"
 #include "common/vector.h"
 

@@ -5,16 +5,19 @@
 
 #include "lexer.h"
 #include "defs.h"
+#include "common/vector.h"
 
 static void scan_token(LexerState *state);
 static void scan_identifier(LexerState *state);
 static void scan_asm(LexerState *state);
 static void scan_number(LexerState *state, char first);
 static void scan_character_literal(LexerState *state);
+static void scan_string_literal(LexerState *state);
 static void skip_single_comment(LexerState *state);
 
 static char advance(LexerState *state);
 static char peek(LexerState *state);
+static char previous(LexerState *state);
 static bool check(LexerState *state, char c);
 static bool match(LexerState *state, char c);
 static void consume(LexerState *state, char c);
@@ -185,6 +188,9 @@ static void scan_token(LexerState *state) {
         case '\'':
             scan_character_literal(state);
             break;
+        case '"':
+            scan_string_literal(state);
+            break;
         case ' ':
         case '\t':
         case '\r':
@@ -285,6 +291,70 @@ static void scan_character_literal(LexerState *state) {
     add_number_token(state, c, true);
 }
 
+static void scan_string_literal(LexerState *state) {
+    Vector sb = vector_new(sizeof(char));
+
+    while (!is_at_end(state) && !match(state, '"')) {
+        unsigned char c = (unsigned char) advance(state);
+
+        if (c == '\\') {        
+            if (is_at_end(state)) {
+                error(state, "expected character, got EOF");
+                return;
+            }
+
+            char c1 = advance(state);
+
+            switch (c1) {
+                case 'n':
+                    c = '\n';
+                    break;
+                case 'r':
+                    c = '\r';
+                    break;
+                case 't':
+                    c = '\t';
+                    break;
+                case '0':
+                    c = '\0';
+                    break;
+                case '\\':
+                    c = '\\';
+                    break;
+                case '\'':
+                    c = '\'';
+                    break;
+                case '\"':
+                    c = '\"';
+                    break;
+                default:
+                    error(state, "unsupported escape code \\%c", c1);
+            }
+        }
+
+        vector_push(&sb, &c);
+    }
+
+    if (is_at_end(state) && previous(state) != '"') {
+        error(state, "unterminated string");
+        return;
+    }
+
+    Token token = {
+        .lexeme = (StringSlice) {
+            .start = state->src + state->begin,
+            .len = state->current - state->begin,
+            .line = state->line,
+        },
+        .type = TOKEN_STRING,
+        .data = {
+            .str = sb,
+        }
+    };
+
+    vector_push(&state->tokens, &token);    
+}
+
 static void skip_single_comment(LexerState *state) {
     while (!is_at_end(state) && !check(state, '\n')) {
         advance(state);
@@ -302,6 +372,10 @@ static char peek(LexerState *state) {
         return '\0';
     }
     return state->src[state->current];
+}
+
+static char previous(LexerState *state) {
+    return state->src[state->current - 1];
 }
 
 static bool check(LexerState *state, char c) {

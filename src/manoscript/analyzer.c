@@ -21,7 +21,7 @@ static void analyze_while(AnalyzerState *state, WhileStmt *stmt);
 static void analyze_block(AnalyzerState *state, BlockStmt *stmt);
 
 static ManoType analyze_expr(AnalyzerState *state, Expr *expr);
-static ManoType analyze_literal_expr(LiteralExpr *expr);
+static ManoType analyze_literal_expr(AnalyzerState *state, LiteralExpr *expr);
 static ManoType analyze_unary_expr(AnalyzerState *state, UnaryExpr *expr);
 static ManoType analyze_grouping_expr(AnalyzerState *state, GroupingExpr *expr);
 static ManoType analyze_identifier_expr(AnalyzerState *state, IdentifierExpr *expr);
@@ -269,7 +269,7 @@ static ManoType analyze_expr(AnalyzerState *state, Expr *expr) {
     ManoType type = INVALID_TYPE;
     switch (expr->type) {
         case EXPR_LITERAL:
-            type = analyze_literal_expr(&expr->literal);
+            type = analyze_literal_expr(state, &expr->literal);
             break;
         case EXPR_UNARY:
             type = analyze_unary_expr(state, &expr->unary);
@@ -308,7 +308,7 @@ static ManoType analyze_expr(AnalyzerState *state, Expr *expr) {
     return type;
 }
 
-static ManoType analyze_literal_expr(LiteralExpr *expr) {
+static ManoType analyze_literal_expr(AnalyzerState *state, LiteralExpr *expr) {
     switch (expr->type) {
         case LIT_SIGNED_NUMBER:
             return (ManoType) {
@@ -324,6 +324,17 @@ static ManoType analyze_literal_expr(LiteralExpr *expr) {
             return (ManoType) {
                 .kind = TYPE_PRIMITIVE,
                 .primitive = PRIMITIVE_BOOL,
+            };
+        case LIT_STRING:
+            return (ManoType) {
+                .kind = TYPE_ARRAY,
+                .array = {
+                    .type = arena_alloc_type(&state->arena, sizeof(ManoType), &(ManoType) {
+                        .kind = TYPE_PRIMITIVE,
+                        .primitive = PRIMITIVE_U16,
+                    }),
+                    .size = expr->string.size,
+                }
             };
     }
 

@@ -58,6 +58,7 @@ static const char *get_next_label(CodegenState *state);
 static const char *get_next_label_immediate(CodegenState *state);
 
 static char get_base36_char(unsigned int i);
+static char *char_to_num_str(char c);
 static uint16_t get_type_size(ManoType type);
 static inline bool log2_if_pow2(size_t n, uint16_t *out_log2);
 static const char *debug_message(CodegenState *state, const char *format, ...);
@@ -294,7 +295,7 @@ static void emit_expr_inst(CodegenState *state, Expr *expr) {
 }
 
 static void emit_offset_address(CodegenState *state, const char *addr, size_t offset, const char *temp) {
-    const char *offset_c = symbol_get_map_const(state->symbols, offset);
+    const char *offset_c = symbol_get_map_const_number(state->symbols, offset);
 
     emit(state, (ManoInst) {
         .type = INST_MEM_LDA,
@@ -345,7 +346,7 @@ static void emit_scale_ac(CodegenState *state, uint16_t amt) {
         });
         emit(state, (ManoInst) {
             .type = INST_MEM_LDA,
-            .argument = symbol_get_map_const(state->symbols, amt),
+            .argument = symbol_get_map_const_number(state->symbols, amt),
         });
         emit(state, (ManoInst) {
             .type = INST_MEM_BSA,
@@ -756,7 +757,7 @@ static void emit_identifier_expr(CodegenState *state, IdentifierExpr *expr) {
 static void emit_literal_expr(CodegenState *state, LiteralExpr *expr) {
     switch (expr->type) {
         case LIT_BOOL: {
-            const char *label = symbol_get_map_const(state->symbols, expr->bool_val);
+            const char *label = symbol_get_map_const_number(state->symbols, expr->bool_val);
             emit(state, (ManoInst) {
                 .type = INST_MEM_LDA,
                 .argument = label,
@@ -765,13 +766,16 @@ static void emit_literal_expr(CodegenState *state, LiteralExpr *expr) {
         }
         case LIT_SIGNED_NUMBER:
         case LIT_UNSIGNED_NUMBER: {
-            const char *label = symbol_get_map_const(state->symbols, expr->num);
+            const char *label = symbol_get_map_const_number(state->symbols, expr->num);
             emit(state, (ManoInst) {
                 .type = INST_MEM_LDA,
                 .argument = label,
             });
             break;
         }
+        case LIT_STRING:
+            // Can't load an entire array into memory, this uses the memcpy path anyway
+            break;
     }
 }
 
@@ -960,7 +964,7 @@ static void emit_cast_expr(CodegenState *state, CastExpr *expr) {
             return;
         }
 
-        const char *true_c = symbol_get_map_const(state->symbols, 1);
+        const char *true_c = symbol_get_map_const_number(state->symbols, 1);
         const char *true_l = get_next_label_immediate(state);
         const char *end_l = get_next_label(state);
 
@@ -1010,7 +1014,7 @@ static void emit_arr_to_slice(CodegenState *state, const char *src, uint16_t siz
     });
     emit(state, (ManoInst) {
         .type = INST_MEM_LDA,
-        .argument = symbol_get_map_const(state->symbols, size),
+        .argument = symbol_get_map_const_number(state->symbols, size),
     });
     emit(state, (ManoInst) {
         .type = INST_MEM_STA,
@@ -1090,14 +1094,48 @@ static void emit_var_data_section(CodegenState *state) {
 
 static void emit_const_data_section(CodegenState *state) {
     for (size_t i = 0; i < state->symbols->const_map.size; i++) {
-        ConstPair *pair = vector_at(&state->symbols->const_map, i);
+        Constant *constant = vector_at(&state->symbols->const_map, i);
 
-        emit(state, (ManoInst) {
-            .type = INST_PSI_DEC,
-            .label = pair->mangled,
-            .argument = pair->value_str,
-            .comment = debug_message(state, "constant %s", pair->value_str),
-        });
+        if (constant->type == CONST_NUM) {
+            int num = constant->data.number;
+            
+            size_t size = snprintf(NULL, 0, "%d", num) + 1;
+            char *buf = arena_alloc(&state->arena, size);
+            snprintf(buf, size, "%d", num);
+            emit(state, (ManoInst) {
+                .type = INST_PSI_DEC,
+                .label = constant->mangled,
+                .argument = buf,
+                .comment = debug_message(state, "constant %s", buf),
+            });
+        } else {
+            Vector str = constant->data.string.value;
+            bool first = true;
+            
+            // Empty string
+            if (str.size == 0) {
+                emit(state, (ManoInst) {
+                    .type = INST_PSI_DEC,
+                    .label = constant->mangled,
+                    .argument = "0",
+                    .comment = "",
+                });
+
+                continue;
+            }
+
+            for (size_t i = 0; i < str.size; i++) {
+                const char *c = char_to_num_str(*((char *) vector_at(&str, i)));
+                emit(state, (ManoInst) {
+                    .type = INST_PSI_DEC,
+                    .label = first ? constant->mangled : nullptr,
+                    .argument = c,
+                    .comment = first ? debug_message(state, "constant %.*s", constant->data.string.lexeme.len, constant->data.string.lexeme.start) : nullptr,
+                });
+
+                first = false;
+            }
+        }
     }
 }
 
@@ -1207,9 +1245,16 @@ static bool get_address_of_expr(CodegenState *state, Expr *expr, const char **ou
             if (needs_cleanup) pop_temporary(state);
             return true;
         }
+        case EXPR_LITERAL: {
+            // Used for strings
+            assert(expr->literal.type == LIT_STRING);
+            const char *arr = symbol_get_map_const_string(state->symbols, expr->literal.string, expr->lexeme);
+
+            *out = symbol_get_map_address(state->symbols, arr);
+            return false;
+        }
         case EXPR_CONSTRUCT:
         case EXPR_BINARY:
-        case EXPR_LITERAL:
         case EXPR_CAST:
             assert(0 && "Unreachable code!");
         }
@@ -1218,7 +1263,7 @@ static bool get_address_of_expr(CodegenState *state, Expr *expr, const char **ou
 }
 
 static void emit_memcpy_from_address(CodegenState *state, const char *src, const char *dest, size_t N) {
-    const char *count = symbol_get_map_const(state->symbols, N);
+    const char *count = symbol_get_map_const_number(state->symbols, N);
 
     emit(state, (ManoInst) {
         .type = INST_MEM_LDA,
@@ -1303,6 +1348,20 @@ static char get_base36_char(unsigned int i) {
     static const char alphanum[] = "0123456789abcdefghijklmnopqrstuvwxyz";
     
     return alphanum[i % 36];
+}
+
+static char *char_to_num_str(char c) {
+    static char lut[256][4];
+    static bool initialized = false;
+
+    if (!initialized) {
+        for (int i = 0; i < 256; i++) {
+            snprintf(lut[i], sizeof(lut[i]), "%d", i);
+        }
+        initialized = true;
+    }
+
+    return lut[(unsigned char)c];
 }
 
 static uint16_t get_type_size(ManoType type) {

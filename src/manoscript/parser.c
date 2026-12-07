@@ -772,10 +772,20 @@ static Expr parse_primary(ParserState *state) {
         Token *prev = previous(state);
         return (Expr) {
             .type = EXPR_LITERAL,
-            .lexeme = previous(state)->lexeme,
+            .lexeme = prev->lexeme,
             .literal = {
                 .type = prev->data.number.is_signed ? LIT_SIGNED_NUMBER : LIT_UNSIGNED_NUMBER,
-                .num = previous(state)->data.number.value,
+                .num = prev->data.number.value,
+            }
+        };
+    } else if (match(state, TOKEN_STRING)) {
+        Token *prev = previous(state);
+        return (Expr) {
+            .type = EXPR_LITERAL,
+            .lexeme = prev->lexeme,
+            .literal = {
+                .type = LIT_STRING,
+                .string = prev->data.str,
             }
         };
     } else if (match(state, TOKEN_TRUE) || match(state, TOKEN_FALSE)) {

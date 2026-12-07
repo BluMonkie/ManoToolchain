@@ -52,11 +52,22 @@ typedef struct {
     size_t index;
 } SymbolIndexPair;
 
+typedef enum {
+    CONST_NUM,
+    CONST_STRING,
+} ConstType;
+
 typedef struct {
-    int value;
-    char *value_str;
+    ConstType type;
     const char *mangled;
-} ConstPair;
+    union {
+        int number;
+        struct {
+            Vector value;
+            StringSlice lexeme;
+        } string;
+    } data;
+} Constant;
 
 typedef struct {
     FunDeclStmt *fun;
@@ -89,7 +100,9 @@ bool symbol_exists_in_current_scope(SymbolMap *map, StringSlice str, bool is_bui
 Symbol *symbol_get_symbol_in_current_scope(SymbolMap *map, StringSlice str, bool is_builtin);
 Symbol *symbol_get_symbol_in_scope(SymbolMap *map, StringSlice str, Scope *scope, bool is_builtin);
 Symbol *symbol_get_symbol(SymbolMap *map, StringSlice str, bool is_builtin);
-const char *symbol_get_map_const(SymbolMap *map, int num);
+const char *symbol_get_map_const_number(SymbolMap *map, int num);
+const char *symbol_get_map_const_string(SymbolMap *map, Vector sb, StringSlice lexeme);
+const char *symbol_get_map_address(SymbolMap *state, const char *lvalue);
 const char *symbol_get_map_address(SymbolMap *state, const char *lvalue);
 
 void symbol_push_scope(SymbolMap *map);

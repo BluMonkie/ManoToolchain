@@ -39,6 +39,7 @@ static const char *const TOKEN_TYPE_NAMES[] = {
     // Literals and identifiers
     [TOKEN_IDENTIFIER] = "TOKEN_IDENTIFIER",
     [TOKEN_NUMBER] = "TOKEN_NUMBER",
+    [TOKEN_STRING] = "TOKEN_STRING",
 
     // Keywords
     [TOKEN_VAR] = "TOKEN_VAR",
@@ -266,6 +267,10 @@ static void print_expr(FILE *stream, Expr *expr, const char *prefix, bool last) 
                 case LIT_BOOL: 
                     snprintf(label, sizeof(label), "Bool: %d",
                         expr->literal.bool_val);
+                    break;
+                case LIT_STRING:
+                    snprintf(label, sizeof(label), "String: %.*s",
+                        (int)expr->lexeme.len, expr->lexeme.start);
                     break;
             }
 

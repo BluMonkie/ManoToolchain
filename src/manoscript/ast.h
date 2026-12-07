@@ -88,6 +88,7 @@ typedef enum {
     LIT_SIGNED_NUMBER,
     LIT_UNSIGNED_NUMBER,
     LIT_BOOL,
+    LIT_STRING,
 } LiteralType;
 
 typedef struct {
@@ -95,6 +96,7 @@ typedef struct {
     union {
         int num;
         bool bool_val;
+        Vector string;
     };
 } LiteralExpr;
 
