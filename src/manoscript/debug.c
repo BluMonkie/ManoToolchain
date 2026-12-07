@@ -52,6 +52,9 @@ static const char *const TOKEN_TYPE_NAMES[] = {
     [TOKEN_TRUE] = "TOKEN_TRUE",
     [TOKEN_FALSE] = "TOKEN_FALSE",
     [TOKEN_AS] = "TOKEN_AS",
+    [TOKEN_BREAK] = "TOKEN_BREAK",
+    [TOKEN_CONTINUE] = "TOKEN_CONTINUE",
+    [TOKEN_RETURN] = "TOKEN_RETURN",
 
     // Punctuation
     [TOKEN_COMMA] = "TOKEN_COMMA",
@@ -688,6 +691,18 @@ static void print_stmt(FILE *stream, Stmt *stmt, const char *prefix, bool last) 
             }
             break;
         }
+
+        case STMT_BREAK:
+            print_node(stream, prefix, last, "BreakStmt");
+            break;
+
+        case STMT_CONTINUE:
+            print_node(stream, prefix, last, "ContinueStmt");
+            break;
+
+        case STMT_RETURN:
+            print_node(stream, prefix, last, "ReturnStmt");
+            break;
 
         case STMT_PSEUDO_EN_BUILTIN:
         case STMT_PSEUDO_DIS_BUILTIN:

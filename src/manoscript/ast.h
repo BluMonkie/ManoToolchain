@@ -168,6 +168,9 @@ typedef enum {
     STMT_IF,
     STMT_WHILE,
     STMT_ASM,
+    STMT_BREAK,
+    STMT_CONTINUE,
+    STMT_RETURN,
     STMT_PSEUDO_EN_BUILTIN,
     STMT_PSEUDO_DIS_BUILTIN,
 } StmtType;

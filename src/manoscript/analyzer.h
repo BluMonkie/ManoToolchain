@@ -9,6 +9,8 @@ typedef struct {
     Arena arena;
     bool is_builtin;
     bool had_error;
+    int loop_depth;
+    bool in_function;
 } AnalyzerState;
 
 AnalyzerState analyzer_new(Program program, SymbolMap *symbols);

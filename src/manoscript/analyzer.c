@@ -18,6 +18,9 @@ static void analyze_fun_decl(AnalyzerState *state, FunDeclStmt *stmt);
 static void analyze_asm(AnalyzerState *state, AsmStmt *stmt);
 static void analyze_if(AnalyzerState *state, IfStmt *stmt);
 static void analyze_while(AnalyzerState *state, WhileStmt *stmt);
+static void analyze_break(AnalyzerState *state, int line);
+static void analyze_continue(AnalyzerState *state, int line);
+static void analyze_return(AnalyzerState *state, int line);
 static void analyze_block(AnalyzerState *state, BlockStmt *stmt);
 
 static ManoType analyze_expr(AnalyzerState *state, Expr *expr);
@@ -118,9 +121,19 @@ static void analyze_stmt(AnalyzerState *state, Stmt *stmt) {
         case STMT_EXPRESSION:
             analyze_expr(state, stmt->expr.expr);
             break;
-        default:
+        case STMT_BREAK:
+            analyze_break(state, stmt->lexeme.line);
+            break;
+        case STMT_CONTINUE:
+            analyze_continue(state, stmt->lexeme.line);
+            break;
+        case STMT_RETURN:
+            analyze_return(state, stmt->lexeme.line);
+            break;        
+        case STMT_PSEUDO_EN_BUILTIN:
+        case STMT_PSEUDO_DIS_BUILTIN:
             assert(0 && "Unreachable code");
-    }
+        }
 }
 
 static void analyze_var_decl(AnalyzerState *state, VarDeclStmt *stmt) {
@@ -187,8 +200,20 @@ static void analyze_fun_decl(AnalyzerState *state, FunDeclStmt *stmt) {
         error(state, stmt->identifier->lexeme.line, "'%.*s' already defined in scope, previous definition at line %d", name.len, name.start, symbol_get_symbol(state->symbols, name, state->is_builtin)->fun.stmt->identifier->lexeme.line);
         return;
     }
+
     symbol_define_function(state->symbols, stmt, state->is_builtin);
+    
+    // Temporarily disable builtin state within the function
+    bool builtin = state->is_builtin;
+    state->is_builtin = false;
+
+    state->in_function = true;
+    
     analyze_block(state, stmt->body);
+    
+    state->is_builtin = builtin;
+    state->in_function = false;
+    
     symbol_pop_scope(state->symbols);
 }
 
@@ -266,7 +291,7 @@ static void analyze_asm(AnalyzerState *state, AsmStmt *stmt) {
 
 static void analyze_if(AnalyzerState *state, IfStmt *stmt) {
     ManoType t1 = analyze_expr(state, stmt->condition);
-    if (t1.kind != TYPE_PRIMITIVE || (t1.primitive != PRIMITIVE_BOOL && t1.primitive != PRIMITIVE_I16 && t1.primitive != PRIMITIVE_U16)) {
+    if ((t1.kind != TYPE_INVALID && t1.kind != TYPE_PRIMITIVE) || (t1.primitive != PRIMITIVE_BOOL && t1.primitive != PRIMITIVE_I16 && t1.primitive != PRIMITIVE_U16)) {
         // TODO: pass the correct line
         error(state, 0, "if statement condition type mismatch, expected bool, i16 or u16, got %s", get_type_name(state, t1));
     }
@@ -279,12 +304,31 @@ static void analyze_if(AnalyzerState *state, IfStmt *stmt) {
 
 static void analyze_while(AnalyzerState *state, WhileStmt *stmt) {
     ManoType t1 = analyze_expr(state, stmt->condition);
-    if (t1.kind != TYPE_PRIMITIVE || (t1.primitive != PRIMITIVE_BOOL && t1.primitive != PRIMITIVE_I16 && t1.primitive != PRIMITIVE_U16)) {
-        // TODO: pass the correct line
-        error(state, 0, "while statement condition type mismatch, expected bool, i16 or u16, got %s", get_type_name(state, t1));
+    if ((t1.kind != TYPE_INVALID && t1.kind != TYPE_PRIMITIVE) || (t1.primitive != PRIMITIVE_BOOL && t1.primitive != PRIMITIVE_I16 && t1.primitive != PRIMITIVE_U16)) {
+        error(state, stmt->condition->lexeme.line, "while statement condition type mismatch, expected bool, i16 or u16, got %s", get_type_name(state, t1));
     }
 
+    state->loop_depth++;
     analyze_stmt(state, stmt->body);
+    state->loop_depth--;
+}
+
+static void analyze_break(AnalyzerState *state, int line) {
+    if (state->loop_depth == 0) {
+        error(state, line, "break is not allowed outside loops");
+    }
+}
+
+static void analyze_continue(AnalyzerState *state, int line) {
+    if (state->loop_depth == 0) {
+        error(state, line, "continue is not allowed outside loops");
+    }
+}
+
+static void analyze_return(AnalyzerState *state, int line) {
+    if (!state->in_function) {
+        error(state, line, "return is not allowed outside functions");
+    }
 }
 
 static ManoType analyze_expr(AnalyzerState *state, Expr *expr) {

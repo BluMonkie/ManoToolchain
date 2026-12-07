@@ -13,6 +13,8 @@ typedef struct {
     Vector temporaries;
     Arena arena;
     IntrinsicEntry intrinsics[INT_COUNT];
+    Vector loop_labels;
+    const char *fun_label;
     int temp_depth;
     int label_count;
     const char *pending_label;

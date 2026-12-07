@@ -52,6 +52,9 @@ static const Keyword KEYWORDS[] = {
     {"true", TOKEN_TRUE},
     {"false", TOKEN_FALSE},
     {"as", TOKEN_AS},
+    {"break", TOKEN_BREAK},
+    {"continue", TOKEN_CONTINUE},
+    {"return", TOKEN_RETURN},
 };
 
 LexerState lexer_new(const char *src) {
@@ -61,7 +64,7 @@ LexerState lexer_new(const char *src) {
         .current = 0,
         .tokens = vector_new(sizeof(Token)),
         .had_error = false,
-        .line = 0,
+        .line = 1,
     };
 }
 
@@ -288,7 +291,7 @@ static void scan_character_literal(LexerState *state) {
 
     consume(state, '\'');
 
-    add_number_token(state, c, true);
+    add_number_token(state, c, false);
 }
 
 static void scan_string_literal(LexerState *state) {

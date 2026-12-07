@@ -16,12 +16,20 @@
 #include "common/vector.h"
 #include "intrinsics.inc"
 
+typedef struct {
+    const char *start;
+    const char *end;
+} LoopLabel;
+
 static void emit_stmt_inst(CodegenState *state, Stmt *stmt);
 static void emit_var_decl_inst(CodegenState *state, VarDeclStmt *stmt);
 static void emit_asm_inst(CodegenState *state, AsmStmt *stmt);
 static void emit_block_inst(CodegenState *state, BlockStmt *stmt);
 static void emit_if_inst(CodegenState *state, IfStmt *stmt);
 static void emit_while_inst(CodegenState *state, WhileStmt *stmt);
+static void emit_break_inst(CodegenState *state);
+static void emit_continue_inst(CodegenState *state);
+static void emit_return_inst(CodegenState *state);
 
 static void emit_expr_inst(CodegenState *state, Expr *expr);
 static void emit_assignment_expr(CodegenState *state, AssignmentExpr *expr);
@@ -70,12 +78,14 @@ CodegenState codegen_new(Program *program, SymbolMap *symbols) {
         .symbols = symbols,
         .temporaries = vector_new_with_capacity(sizeof(char) * 4, 4096),
         .arena = arena_new(),
+        .loop_labels = vector_new(sizeof(LoopLabel)),
     };
 }
 
 void codegen_free(CodegenState *state) {
     vector_free(&state->instructions);  
     vector_free(&state->temporaries);
+    vector_free(&state->loop_labels);
     arena_drop(&state->arena);
 } 
 
@@ -133,9 +143,19 @@ static void emit_stmt_inst(CodegenState *state, Stmt *stmt) {
         case STMT_WHILE:
             emit_while_inst(state, &stmt->while_stmt);
             break;
-        default:
-            assert(0 && "Unreachable code");
-    }
+        case STMT_BREAK:
+            emit_break_inst(state);
+            break;
+        case STMT_CONTINUE:
+            emit_continue_inst(state);
+            break;
+        case STMT_RETURN:
+            emit_return_inst(state);
+            break;
+        case STMT_PSEUDO_EN_BUILTIN:
+        case STMT_PSEUDO_DIS_BUILTIN:
+          break;
+        }
 }
 
 static void emit_var_decl_inst(CodegenState *state, VarDeclStmt *stmt) {
@@ -241,8 +261,17 @@ static void emit_while_inst(CodegenState *state, WhileStmt *stmt) {
         .argument = endl_l,
         .comment = debug_message(state, "while false -> exit loop"),
     });
+    
+    vector_push(&state->loop_labels, &(LoopLabel) {
+        .start = start_l,
+        .end = endl_l,
+    });
+    
     state->pending_label = loop_l;
     emit_stmt_inst(state, stmt->body);
+
+    state->loop_labels.size--;
+
     emit(state, (ManoInst) {
         .type = INST_MEM_BUN,
         .argument = start_l,
@@ -250,6 +279,35 @@ static void emit_while_inst(CodegenState *state, WhileStmt *stmt) {
     });
 
     state->pending_label = endl_l;
+
+}
+
+static void emit_break_inst(CodegenState *state) {
+    LoopLabel *ll = vector_at(&state->loop_labels, state->loop_labels.size - 1);
+
+    emit(state, (ManoInst) {
+        .type = INST_MEM_BUN,
+        .argument = ll->end,
+        .comment = debug_message(state, "break; go to %s", ll->end),
+    });
+}
+
+static void emit_continue_inst(CodegenState *state) {
+    LoopLabel *ll = vector_at(&state->loop_labels, state->loop_labels.size - 1);
+
+    emit(state, (ManoInst) {
+        .type = INST_MEM_BUN,
+        .argument = ll->start,
+        .comment = debug_message(state, "continue; go to %s", ll->start),
+    });
+}
+
+static void emit_return_inst(CodegenState *state) {
+    emit(state, (ManoInst) {
+        .type = INST_MEM_BUN,
+        .argument = state->fun_label,
+        .comment = debug_message(state, "return; go to %s (indirect)", state->fun_label),
+    });
 }
 
 static void emit_asm_inst(CodegenState *state, AsmStmt *stmt) {
@@ -1107,7 +1165,7 @@ static void emit_const_data_section(CodegenState *state) {
         Constant *constant = vector_at(&state->symbols->const_map, i);
 
         if (constant->type == CONST_NUM) {
-            int num = constant->data.number;
+            int num = (int16_t) constant->data.number;
             
             size_t size = snprintf(NULL, 0, "%d", num) + 1;
             char *buf = arena_alloc(&state->arena, size);
@@ -1186,6 +1244,8 @@ static void emit_function_section(CodegenState *state) {
 
         FunDeclStmt *stmt = fun_sym->stmt;
         const char *label = sym->mangled;
+        const char *fun_end_l = get_next_label(state);
+        bool should_load = stmt->output != nullptr && get_type_size(fun_sym->return_sym->var.type) == 1;
 
         emit(state, (ManoInst) {
             .type = INST_PSI_HEX,
@@ -1193,17 +1253,29 @@ static void emit_function_section(CodegenState *state) {
             .argument = "0",
             .comment = debug_message(state, "fun %s%.*s", sym->is_builtin ? "@" : "", stmt->identifier->lexeme.len, stmt->identifier->lexeme.start),
         });
+
+        state->fun_label = fun_end_l;
         emit_block_inst(state, stmt->body);
-        if (stmt->output != nullptr && get_type_size(stmt->output->sym->var.type) == 1) {
+
+        if (state->pending_label != nullptr) {
+            // Attach the pending label to a dummy instruction
+            emit(state, (ManoInst) {
+                .type = INST_REG_CLE,
+            });
+        }
+
+        if (should_load) {
             emit(state, (ManoInst) {
                 .type = INST_MEM_LDA,
                 .argument = fun_sym->return_sym->mangled,
+                .label = fun_end_l,
             });
         }
         emit(state, (ManoInst) {
             .type = INST_MEM_BUN,
             .argument = label,
             .indirect = true,
+            .label = should_load ? nullptr : fun_end_l,
             .comment = debug_message(state, "return %.*s", stmt->identifier->lexeme.len, stmt->identifier->lexeme.start),
         });
 

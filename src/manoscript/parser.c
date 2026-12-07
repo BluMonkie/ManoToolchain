@@ -18,6 +18,9 @@ static Stmt parse_asm(ParserState *state);
 static Stmt parse_block(ParserState *state);
 static Stmt parse_if_stmt(ParserState *state);
 static Stmt parse_while_stmt(ParserState *state);
+static Stmt parse_break_stmt(ParserState *state);
+static Stmt parse_continue_stmt(ParserState *state);
+static Stmt parse_return_stmt(ParserState *state);
 
 static TypeAst parse_type(ParserState *state);
 static TypeAst parse_postfix_type(ParserState *state);
@@ -230,14 +233,30 @@ static Stmt parse_fundecl(ParserState *state) {
 }
 
 static Stmt parse_statement(ParserState *state) {
-    if (match(state, TOKEN_ASM)) {
-        return parse_asm(state);
-    } else if (match(state, TOKEN_LEFT_BRACE)) {
-        return parse_block(state);
-    } else if (match(state, TOKEN_IF)) {
-        return parse_if_stmt(state);
-    } else if (match(state, TOKEN_WHILE)) {
-        return parse_while_stmt(state);
+    switch (peek(state)->type) {
+        case TOKEN_ASM:
+            advance(state);
+            return parse_asm(state);
+        case TOKEN_LEFT_BRACE:
+            advance(state);
+            return parse_block(state);
+        case TOKEN_IF:
+            advance(state);
+            return parse_if_stmt(state);
+        case TOKEN_WHILE:
+            advance(state);
+            return parse_while_stmt(state);
+        case TOKEN_BREAK:
+            advance(state);
+            return parse_break_stmt(state);
+        case TOKEN_CONTINUE:
+            advance(state);
+            return parse_continue_stmt(state);
+        case TOKEN_RETURN:
+            advance(state);
+            return parse_return_stmt(state);
+        default:
+            break;
     }
 
     Expr parsed = parse_expr(state);
@@ -349,6 +368,36 @@ static Stmt parse_while_stmt(ParserState *state) {
             .condition = arena_alloc_type(&state->arena, sizeof(expr), &expr),
             .body = arena_alloc_type(&state->arena, sizeof(body), &body),
         }
+    };
+}
+
+static Stmt parse_break_stmt(ParserState *state) {
+    Token *tok = previous(state);
+    consume(state, TOKEN_SEMICOLON);
+
+    return (Stmt) {
+        .type = STMT_BREAK,
+        .lexeme = tok->lexeme,
+    };
+}
+
+static Stmt parse_continue_stmt(ParserState *state) {
+    Token *tok = previous(state);
+    consume(state, TOKEN_SEMICOLON);
+
+    return (Stmt) {
+        .type = STMT_CONTINUE,
+        .lexeme = tok->lexeme,
+    };
+}
+
+static Stmt parse_return_stmt(ParserState *state) {
+    Token *tok = previous(state);
+    consume(state, TOKEN_SEMICOLON);
+
+    return (Stmt) {
+        .type = STMT_RETURN,
+        .lexeme = tok->lexeme,
     };
 }
 
