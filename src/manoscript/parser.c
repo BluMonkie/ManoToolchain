@@ -313,8 +313,9 @@ static Stmt parse_block(ParserState *state) {
 
 static Stmt parse_if_stmt(ParserState *state) {
     Token *if_tok = previous(state);
-
+    consume(state, TOKEN_LEFT_PAREN);
     Expr expr = parse_expr(state);
+    consume(state, TOKEN_RIGHT_PAREN);
 
     StringSlice lexeme = {
         .start = if_tok->lexeme.start,
@@ -322,8 +323,7 @@ static Stmt parse_if_stmt(ParserState *state) {
         .line = if_tok->lexeme.line,
     };
 
-    consume(state, TOKEN_LEFT_BRACE);
-    Stmt then_arm = parse_block(state);
+    Stmt then_arm = parse_decl(state);
 
     Stmt *else_arm = nullptr;
 
@@ -352,7 +352,9 @@ static Stmt parse_if_stmt(ParserState *state) {
 static Stmt parse_while_stmt(ParserState *state) {
     Token *while_tok = previous(state);
 
+    consume(state, TOKEN_LEFT_PAREN);
     Expr expr = parse_expr(state);
+    consume(state, TOKEN_RIGHT_PAREN);
 
     StringSlice lexeme = {
         .start = while_tok->lexeme.start,
@@ -360,8 +362,7 @@ static Stmt parse_while_stmt(ParserState *state) {
         .line = while_tok->lexeme.line,
     };
 
-    consume(state, TOKEN_LEFT_BRACE);
-    Stmt body = parse_block(state);
+    Stmt body = parse_decl(state);
 
     return (Stmt) {
         .type = STMT_WHILE,
