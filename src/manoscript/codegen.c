@@ -1414,6 +1414,8 @@ static void emit_function_section(CodegenState *state) {
         if (sym->kind != SYMBOL_FUN) continue;
         SymbolFun *fun_sym = &sym->fun;
 
+        if (!fun_sym->is_called) continue;
+
         FunDeclStmt *stmt = fun_sym->stmt;
         const char *label = sym->mangled;
         const char *fun_end_l = get_next_label(state);

@@ -219,3 +219,9 @@ static const ManoType INVALID_TYPE = { .kind = TYPE_INVALID };
 static inline bool sl_equal(StringSlice s1, StringSlice s2) {
     return s1.len == s2.len && strncmp(s1.start, s2.start, s1.len) == 0;
 }
+
+typedef enum {
+    VISIT_UNVISITED,
+    VISIT_VISITING,
+    VISIT_VISITED,
+} VisitState;

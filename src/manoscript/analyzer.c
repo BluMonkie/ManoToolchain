@@ -11,6 +11,8 @@
 #include "common/arena.h"
 #include "symbol_map.h"
 
+static void verify_cyclicity(AnalyzerState *state);
+
 static void analyze_stmt(AnalyzerState *state, Stmt *stmt);
 static void analyze_var_decl(AnalyzerState *state, VarDeclStmt *stmt);
 static void analyze_struct_decl(AnalyzerState *state, StructDeclStmt *stmt);
@@ -52,11 +54,14 @@ AnalyzerState analyzer_new(Program program, SymbolMap *symbols) {
         .arena = arena_new(),
         .had_error = false,
         .is_builtin = false,
+        .root_callees = vector_new(sizeof(Symbol *)),
+        .current_fun = nullptr,
     };
 }
 
 void analyzer_free(AnalyzerState *state) {
     arena_drop(&state->arena);
+    vector_free(&state->root_callees);
 }
 
 void analyze_program(AnalyzerState *state) {
@@ -74,6 +79,58 @@ void analyze_program(AnalyzerState *state) {
         }
         
         analyze_stmt(state, stmt);
+    }
+
+    verify_cyclicity(state);
+}
+
+static void verify_function_cyclicity(AnalyzerState *state, SymbolFun *fun, bool mark_called) {
+    fun->visit_state = VISIT_VISITING;
+    for (size_t i = 0; i < fun->callees.size; i++) {
+        Symbol *sym = *((Symbol **) vector_at(&fun->callees, i));
+        SymbolFun *fun_sym = &sym->fun;
+        StringSlice name = fun_sym->stmt->identifier->lexeme;
+        
+        if (fun_sym->visit_state == VISIT_VISITED) continue;
+
+        if (fun_sym->visit_state == VISIT_VISITING) {
+            error(state, name.line, "function %.*s is involved in a cycle, recursion not allowed due to stackless architecture", name.len, name.start);
+            return;
+        }
+
+        verify_function_cyclicity(state, fun_sym, mark_called);
+    }
+    if (mark_called) fun->is_called = true;
+    fun->visit_state = VISIT_VISITED;
+}
+
+static void verify_cyclicity(AnalyzerState *state) {
+    Vector root_callees = state->root_callees;
+    for (size_t i = 0; i < root_callees.size; i++) {
+        Symbol *sym = *((Symbol **) vector_at(&state->root_callees, i));
+        SymbolFun *fun_sym = &sym->fun;
+
+        if (fun_sym->visit_state == VISIT_VISITED) continue;
+        
+        verify_function_cyclicity(state, fun_sym, true);
+    }
+
+    Vector all_sym = state->symbols->symbol_map;
+    for (size_t i = 0; i < all_sym.size; i++) {
+        Symbol *sym = *((Symbol **) vector_at(&all_sym, i));
+        if (sym->kind != SYMBOL_FUN) continue;
+
+        SymbolFun *fun_sym = &sym->fun;
+        if (fun_sym->visit_state != VISIT_UNVISITED) continue;
+        verify_function_cyclicity(state, fun_sym, false);
+    }
+
+    for (size_t i = 0; i < all_sym.size; i++) {
+        Symbol *sym = *((Symbol **) vector_at(&all_sym, i));
+        if (sym->kind != SYMBOL_FUN) continue;
+
+        SymbolFun *fun_sym = &sym->fun;
+        vector_free(&fun_sym->callees);
     }
 }
 
@@ -203,19 +260,20 @@ static void analyze_fun_decl(AnalyzerState *state, FunDeclStmt *stmt) {
     }
 
     symbol_define_function(state->symbols, stmt, state->is_builtin);
-    
+    Symbol *sym = symbol_get_symbol(state->symbols, name, state->is_builtin);
+
     // Temporarily disable builtin state within the function
     bool builtin = state->is_builtin;
     state->is_builtin = false;
 
-    bool prev_in_function = state->in_function;
-    state->in_function = true;
+    Symbol *prev_fun = state->current_fun;
+    state->current_fun = sym;
     
     analyze_block(state, stmt->body);
     
-    state->is_builtin = builtin;
-    state->in_function = prev_in_function;
+    state->current_fun = prev_fun;
     
+    state->is_builtin = builtin;
     symbol_pop_scope(state->symbols);
 }
 
@@ -367,7 +425,7 @@ static void analyze_continue(AnalyzerState *state, int line) {
 }
 
 static void analyze_return(AnalyzerState *state, int line) {
-    if (!state->in_function) {
+    if (state->current_fun == nullptr) {
         error(state, line, "return is not allowed outside functions");
     }
 }
@@ -600,6 +658,12 @@ static ManoType analyze_call_expr(AnalyzerState *state, CallExpr *expr, Expr *pa
             error(state, expr->callee->lexeme.line, "argument type mismatch, function %.*s expects argument (%.*s) of type %s, provided %s", name.len, name.start, param_sym->sym_name.len, param_sym->sym_name.start, get_type_name(state, req_type), get_type_name(state, arg_type));
             return INVALID_TYPE;
         }
+    }
+
+    if (state->current_fun) {
+        vector_push(&state->current_fun->fun.callees, &sym);
+    } else {
+        vector_push(&state->root_callees, &sym);
     }
 
     expr->sym = sym;

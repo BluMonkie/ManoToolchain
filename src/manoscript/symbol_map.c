@@ -103,6 +103,7 @@ bool symbol_define_function(SymbolMap *map, FunDeclStmt *fun, bool is_builtin) {
     sym->mangled = next_fun_label_sym(map);
     sym->fun.stmt = fun;
     sym->fun.return_sym = nullptr;
+    sym->fun.callees = vector_new(sizeof(Symbol *));
     
     symbol_push_scope(map);
     for (size_t i = 0; i < fun->parameters.size; i++) {

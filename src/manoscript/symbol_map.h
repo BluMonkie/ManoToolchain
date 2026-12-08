@@ -28,6 +28,9 @@ typedef struct {
     FunDeclStmt *stmt;
     Vector params;
     Symbol *return_sym;
+    Vector callees;
+    VisitState visit_state;
+    bool is_called;
 } SymbolFun;
 
 typedef struct {

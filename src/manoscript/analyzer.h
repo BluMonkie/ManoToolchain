@@ -2,6 +2,7 @@
 
 #include "ast.h"
 #include "symbol_map.h"
+#include "common/vector.h"
 
 typedef struct {
     Program program;
@@ -10,8 +11,9 @@ typedef struct {
     bool is_builtin;
     bool had_error;
     int loop_depth;
-    bool in_function;
     int asm_label_count;
+    Symbol *current_fun;
+    Vector root_callees;
 } AnalyzerState;
 
 AnalyzerState analyzer_new(Program program, SymbolMap *symbols);
