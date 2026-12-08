@@ -96,7 +96,7 @@ void codegen_free(CodegenState *state) {
 void emit_instructions(CodegenState *state) {
     emit(state, (ManoInst) {
         .type = INST_PSI_ORG,
-        .argument = "100"
+        .argument = "2"
     });
 
     for (size_t i = 0; i < state->program->statements.size; i++) {
