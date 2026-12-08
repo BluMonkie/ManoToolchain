@@ -692,7 +692,7 @@ static Expr parse_cast(ParserState *state) {
     Expr expr = parse_unary(state);
 
     while (match(state, TOKEN_AS)) {
-        TypeAst cast_to = parse_type(state);
+        TypeAst cast_to = parse_primary_type(state);
         
         expr = (Expr) {
             .type = EXPR_CAST,
