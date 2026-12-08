@@ -31,43 +31,6 @@ const char *enable_intrinsic(CodegenState *state, Intrinsic intr) {
     return entry->label;
 }
 
-static void emit_cmp_ls(CodegenState *state, const char *label) {
-    const char *true_c = symbol_get_map_const_number(state->symbols, 1);
-    const char *false_lab = get_next_label(state);
-
-    emit(state, (ManoInst) {
-        .type = INST_PSI_HEX,
-        .argument = "0",
-        .label = label,
-        .comment = debug_message(state, "intrinsic __cmp_ls (<)"),
-    });
-    emit(state, (ManoInst) {
-        .type = INST_REG_SNA,
-    }); 
-    emit(state, (ManoInst) {
-        .type = INST_MEM_BUN,
-        .argument = false_lab,
-    }); 
-    emit(state, (ManoInst) {
-        .type = INST_MEM_LDA,
-        .argument = true_c,
-    }); 
-    emit(state, (ManoInst) {
-        .type = INST_MEM_BUN,
-        .argument = label,
-        .indirect = true,
-    }); 
-    emit(state, (ManoInst) {
-        .type = INST_REG_CLA,
-        .label = false_lab,
-    }); 
-    emit(state, (ManoInst) {
-        .type = INST_MEM_BUN,
-        .argument = label,
-        .indirect = true,
-    }); 
-}
-
 static void emit_cmp_ugn_ls(CodegenState *state, const char *label) {
     const char *true_c = symbol_get_map_const_number(state->symbols, 1);
     const char *false_lab = get_next_label(state);
@@ -114,44 +77,6 @@ static void emit_cmp_ugn_ls(CodegenState *state, const char *label) {
     });
 }
 
-static void emit_cmp_gr(CodegenState *state, const char *label) {
-    const char *true_c = symbol_get_map_const_number(state->symbols, 1);
-
-    const char *false_lab = get_next_label(state);
-
-    emit(state, (ManoInst) {
-        .type = INST_PSI_HEX,
-        .argument = "0",
-        .label = label,
-        .comment = debug_message(state, "intrinsic __cmp_gr (>)"),
-    });
-    emit(state, (ManoInst) {
-        .type = INST_REG_SPA,
-    }); 
-    emit(state, (ManoInst) {
-        .type = INST_MEM_BUN,
-        .argument = false_lab,
-    }); 
-    emit(state, (ManoInst) {
-        .type = INST_MEM_LDA,
-        .argument = true_c,
-    }); 
-    emit(state, (ManoInst) {
-        .type = INST_MEM_BUN,
-        .argument = label,
-        .indirect = true,
-    }); 
-    emit(state, (ManoInst) {
-        .type = INST_REG_CLA,
-        .label = false_lab,
-    }); 
-    emit(state, (ManoInst) {
-        .type = INST_MEM_BUN,
-        .argument = label,
-        .indirect = true,
-    }); 
-}
-
 static void emit_cmp_ugn_gr(CodegenState *state, const char *label) {
     const char *true_c = symbol_get_map_const_number(state->symbols, 1);
     const char *true_lab = get_next_label(state);
@@ -189,44 +114,6 @@ static void emit_cmp_ugn_gr(CodegenState *state, const char *label) {
     });
 }
 
-static void emit_cmp_lseq(CodegenState *state, const char *label) {
-    const char *true_c = symbol_get_map_const_number(state->symbols, 1);
-
-    const char *true_lab = get_next_label(state);
-
-    emit(state, (ManoInst) {
-        .type = INST_PSI_HEX,
-        .argument = "0",
-        .label = label,
-        .comment = debug_message(state, "intrinsic __cmp_lseq (<=)"),
-    });
-    emit(state, (ManoInst) {
-        .type = INST_REG_SPA,
-    }); 
-    emit(state, (ManoInst) {
-        .type = INST_MEM_BUN,
-        .argument = true_lab,
-    }); 
-    emit(state, (ManoInst) {
-        .type = INST_REG_CLA,
-    }); 
-    emit(state, (ManoInst) {
-        .type = INST_MEM_BUN,
-        .argument = label,
-        .indirect = true,
-    }); 
-    emit(state, (ManoInst) {
-        .type = INST_MEM_LDA,
-        .argument = true_c,
-        .label = true_lab,
-    }); 
-    emit(state, (ManoInst) {
-        .type = INST_MEM_BUN,
-        .argument = label,
-        .indirect = true,
-    }); 
-}
-
 static void emit_cmp_ugn_lseq(CodegenState *state, const char *label) {
     const char *true_c = symbol_get_map_const_number(state->symbols, 1);
     const char *false_lab = get_next_label(state);
@@ -262,44 +149,6 @@ static void emit_cmp_ugn_lseq(CodegenState *state, const char *label) {
         .argument = label,
         .indirect = true,
     });
-}
-
-static void emit_cmp_greq(CodegenState *state, const char *label) {
-    const char *true_c = symbol_get_map_const_number(state->symbols, 1);
-
-    const char *true_lab = get_next_label(state);
-
-    emit(state, (ManoInst) {
-        .type = INST_PSI_HEX,
-        .argument = "0",
-        .label = label,
-        .comment = debug_message(state, "intrinsic __cmp_greq (>=)"),
-    });
-    emit(state, (ManoInst) {
-        .type = INST_REG_SNA,
-    }); 
-    emit(state, (ManoInst) {
-        .type = INST_MEM_BUN,
-        .argument = true_lab,
-    }); 
-    emit(state, (ManoInst) {
-        .type = INST_REG_CLA,
-    }); 
-    emit(state, (ManoInst) {
-        .type = INST_MEM_BUN,
-        .argument = label,
-        .indirect = true,
-    }); 
-    emit(state, (ManoInst) {
-        .type = INST_MEM_LDA,
-        .argument = true_c,
-        .label = true_lab,
-    }); 
-    emit(state, (ManoInst) {
-        .type = INST_MEM_BUN,
-        .argument = label,
-        .indirect = true,
-    }); 
 }
 
 static void emit_cmp_ugn_greq(CodegenState *state, const char *label) {
@@ -1404,10 +1253,6 @@ static void emit_mem_cpy(CodegenState *state, const char *label) {
 }
 
 const IntrinsicEmitter emitters[] = {
-    [INT_CMP_SGN_LS] = emit_cmp_ls,
-    [INT_CMP_SGN_GR] = emit_cmp_gr,
-    [INT_CMP_SGN_LS_EQ] = emit_cmp_lseq,
-    [INT_CMP_SGN_GR_EQ] = emit_cmp_greq,
     [INT_CMP_UGN_LS] = emit_cmp_ugn_ls,
     [INT_CMP_UGN_GR] = emit_cmp_ugn_gr,
     [INT_CMP_UGN_LS_EQ] = emit_cmp_ugn_lseq,

@@ -38,7 +38,7 @@ static void emit_binary_expr(CodegenState *state, BinaryExpr *expr);
 static void emit_binary_add_expr(CodegenState *state, const char *temp);
 static void emit_binary_sub_expr(CodegenState *state, const char *temp);
 static void emit_binary_and_expr(CodegenState *state, const char *temp);
-static void emit_binary_comp_expr(CodegenState *state, BinaryExpr *expr, const char *temp);
+static void emit_binary_comp_expr(CodegenState *state, BinaryExpr *expr);
 static void emit_binary_arg_intr_expr(CodegenState *state, BinaryExpr *expr, const char *temp);
 static void emit_binary_logical_or(CodegenState *state, BinaryExpr *expr);
 static void emit_binary_logical_and(CodegenState *state, BinaryExpr *expr);
@@ -580,6 +580,19 @@ static void emit_binary_expr(CodegenState *state, BinaryExpr *expr) {
         return;
     }
 
+    switch (expr->op->type) {
+        case TOKEN_LESS:
+        case TOKEN_LESS_EQUAL:
+        case TOKEN_GREATER:
+        case TOKEN_GREATER_EQUAL:
+        case TOKEN_EQUAL_EQUAL:
+        case TOKEN_BANG_EQUAL:
+            emit_binary_comp_expr(state, expr);
+            return;
+        default:
+            break;
+    }
+
     emit_expr_inst(state, expr->left);
     
     const char *temp = get_next_temporary(state);
@@ -600,14 +613,6 @@ static void emit_binary_expr(CodegenState *state, BinaryExpr *expr) {
             break;
         case TOKEN_AMP:
             emit_binary_and_expr(state, temp);
-            break;
-        case TOKEN_LESS:
-        case TOKEN_LESS_EQUAL:
-        case TOKEN_GREATER:
-        case TOKEN_GREATER_EQUAL:
-        case TOKEN_EQUAL_EQUAL:
-        case TOKEN_BANG_EQUAL:
-            emit_binary_comp_expr(state, expr, temp);
             break;
         case TOKEN_STAR:
         case TOKEN_SLASH:
@@ -653,9 +658,36 @@ static void emit_binary_and_expr(CodegenState *state, const char *temp) {
     });
 }
 
-static void emit_binary_comp_expr(CodegenState *state, BinaryExpr *expr, const char *temp) {
+static void emit_binary_comp_expr(CodegenState *state, BinaryExpr *expr) {
+    bool is_signed = expr->left->type_info.kind == TYPE_PRIMITIVE && expr->left->type_info.primitive == PRIMITIVE_I16;
+    bool needs_shift = is_signed && expr->op->type != TOKEN_EQUAL_EQUAL && expr->op->type != TOKEN_BANG_EQUAL;
+    const char *jmp_label;
+    const char *msb_c = needs_shift ? symbol_get_map_const_number(state->symbols, 1u << 15) : nullptr;
+    const char *temp = get_next_temporary(state);
+
+    emit_expr_inst(state, expr->left);
+    if (needs_shift) {
+        emit(state, (ManoInst) {
+            .type = INST_MEM_ADD,
+            .argument = msb_c
+        });
+    }
+    emit(state, (ManoInst) {
+        .type = INST_MEM_STA,
+        .argument = temp
+    });
+    emit_expr_inst(state, expr->right);
+    if (needs_shift) {
+        emit(state, (ManoInst) {
+            .type = INST_MEM_ADD,
+            .argument = msb_c
+        });
+    }   
     emit(state, (ManoInst) {
         .type = INST_REG_CMA,
+    });
+    emit(state, (ManoInst) {
+        .type = INST_REG_CLE,
     });
     emit(state, (ManoInst) {
         .type = INST_MEM_ADD,
@@ -664,22 +696,21 @@ static void emit_binary_comp_expr(CodegenState *state, BinaryExpr *expr, const c
     emit(state, (ManoInst) {
         .type = INST_REG_INC,
     });
-    
-    bool is_signed = expr->left->type_info.primitive == PRIMITIVE_I16;
-    const char *jmp_label;
+
+    pop_temporary(state);
 
     switch (expr->op->type) {
         case TOKEN_LESS:
-            jmp_label = is_signed ? enable_intrinsic(state, INT_CMP_SGN_LS) : enable_intrinsic(state, INT_CMP_UGN_LS);
+            jmp_label = enable_intrinsic(state, INT_CMP_UGN_LS);
             break;
         case TOKEN_GREATER:
-            jmp_label = is_signed ? enable_intrinsic(state, INT_CMP_SGN_GR) : enable_intrinsic(state, INT_CMP_UGN_GR);
+            jmp_label = enable_intrinsic(state, INT_CMP_UGN_GR);
             break;
         case TOKEN_LESS_EQUAL:
-            jmp_label = is_signed ? enable_intrinsic(state, INT_CMP_SGN_LS_EQ) : enable_intrinsic(state, INT_CMP_UGN_LS_EQ);
+            jmp_label = enable_intrinsic(state, INT_CMP_UGN_LS_EQ);
             break;
         case TOKEN_GREATER_EQUAL:
-            jmp_label = is_signed ? enable_intrinsic(state, INT_CMP_SGN_GR_EQ) : enable_intrinsic(state, INT_CMP_UGN_GR_EQ);
+            jmp_label = enable_intrinsic(state, INT_CMP_UGN_GR_EQ);
             break;
         case TOKEN_EQUAL_EQUAL:
             jmp_label = enable_intrinsic(state, INT_CMP_EQ);
