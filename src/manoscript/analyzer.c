@@ -221,10 +221,14 @@ static void analyze_var_decl(AnalyzerState *state, VarDeclStmt *stmt) {
         }
 
         symbol_define_var_with_type(state->symbols, stmt, state->is_builtin, expr_type);
+        Symbol *sym = symbol_get_symbol(state->symbols, name, state->is_builtin);
+        sym->var.owner = state->current_fun;
     } else {
         // Explicit type path
         symbol_define_var(state->symbols, stmt, state->is_builtin);
         Symbol *sym = symbol_get_symbol(state->symbols, stmt->identifier->lexeme, state->is_builtin);
+        sym->var.owner = state->current_fun;
+        
         if (stmt->initializer != nullptr) {
             ManoType expr_type = stmt->initializer->type == EXPR_CONSTRUCT ? analyze_construct_expr(state, &stmt->initializer->construct) :analyze_expr(state, stmt->initializer);
             if (stmt->initializer->type == EXPR_CONSTRUCT) {
@@ -266,8 +270,8 @@ static void analyze_fun_decl(AnalyzerState *state, FunDeclStmt *stmt) {
     bool builtin = state->is_builtin;
     state->is_builtin = false;
 
-    Symbol *prev_fun = state->current_fun;
-    state->current_fun = sym;
+    SymbolFun *prev_fun = state->current_fun;
+    state->current_fun = &sym->fun;
     
     analyze_block(state, stmt->body);
     
@@ -661,7 +665,7 @@ static ManoType analyze_call_expr(AnalyzerState *state, CallExpr *expr, Expr *pa
     }
 
     if (state->current_fun) {
-        vector_push(&state->current_fun->fun.callees, &sym);
+        vector_push(&state->current_fun->callees, &sym);
     } else {
         vector_push(&state->root_callees, &sym);
     }

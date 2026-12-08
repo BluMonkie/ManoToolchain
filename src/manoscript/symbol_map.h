@@ -20,11 +20,6 @@ typedef enum {
 } SymbolKind;
 
 typedef struct {
-    VarDeclStmt *stmt;
-    ManoType type;
-} SymbolVar;
-
-typedef struct {
     FunDeclStmt *stmt;
     Vector params;
     Symbol *return_sym;
@@ -32,6 +27,12 @@ typedef struct {
     VisitState visit_state;
     bool is_called;
 } SymbolFun;
+
+typedef struct {
+    VarDeclStmt *stmt;
+    ManoType type;
+    SymbolFun *owner;
+} SymbolVar;
 
 typedef struct {
     StructDeclStmt *stmt;

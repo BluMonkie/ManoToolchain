@@ -1314,8 +1314,9 @@ static void emit_var_data_section(CodegenState *state) {
     for (size_t i = 0; i < state->symbols->symbol_map.size; i++) {
         Symbol *sym = *((Symbol **) vector_at(&state->symbols->symbol_map, i));
         if (sym->kind != SYMBOL_VAR) continue;
-        size_t size = get_type_size(sym->var.type);
+        if (sym->var.owner != nullptr && !sym->var.owner->is_called) continue;
 
+        size_t size = get_type_size(sym->var.type);
         emit(state, (ManoInst) {
             .type = INST_PSI_DEC,
             .label = sym->mangled,

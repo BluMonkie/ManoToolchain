@@ -12,7 +12,7 @@ typedef struct {
     bool had_error;
     int loop_depth;
     int asm_label_count;
-    Symbol *current_fun;
+    SymbolFun *current_fun;
     Vector root_callees;
 } AnalyzerState;
 
