@@ -208,12 +208,13 @@ static void analyze_fun_decl(AnalyzerState *state, FunDeclStmt *stmt) {
     bool builtin = state->is_builtin;
     state->is_builtin = false;
 
+    bool prev_in_function = state->in_function;
     state->in_function = true;
     
     analyze_block(state, stmt->body);
     
     state->is_builtin = builtin;
-    state->in_function = false;
+    state->in_function = prev_in_function;
     
     symbol_pop_scope(state->symbols);
 }
