@@ -76,6 +76,8 @@ typedef struct {
     CPU cpu;
     Memory mem;
     bool halted;
+
+    uint64_t freq;
 } System;
 
 static inline Address address_add(Address a, Address b) {

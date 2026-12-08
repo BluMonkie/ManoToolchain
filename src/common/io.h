@@ -1,6 +1,6 @@
 #pragma once
 
-#include <stdbool.h>
+#include <stdint.h>
 
 void io_init();
 void io_cleanup();
@@ -9,3 +9,6 @@ bool is_input_available();
 char get_input_char();
 
 void put_output_char(char c);
+
+uint64_t now_us();
+void sleep_ms(int ms);

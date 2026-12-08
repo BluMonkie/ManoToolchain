@@ -11,7 +11,7 @@
 void print_help() {
     printf("ManoEMU - A mano basic assembly assembler\n");
     printf("Usage: manoemu [options] input_file.mano\n");
-    printf("Valid options: --help, --version\n");
+    printf("Valid options: --help, --version, --freq freq_in_hz\n");
 }
 
 void print_version() {
@@ -42,7 +42,9 @@ int main(int argc, char **argv) {
     }
 
     io_init();
-    System system = {0};
+    System system = {
+        .freq = options.freq,
+    };
 
     uint16_t *prog;
     size_t prog_len;

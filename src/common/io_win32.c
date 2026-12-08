@@ -155,4 +155,14 @@ void put_output_char(char c) {
     putchar((unsigned char) c);
 }
 
+uint64_t now_us() {
+    static LARGE_INTEGER freq = {0};
+    if (freq.QuadPart == 0) QueryPerformanceFrequency(&freq);
+    LARGE_INTEGER counter;
+    QueryPerformanceCounter(&counter);
+    return (uint64_t)((counter.QuadPart * 1000000ULL) / freq.QuadPart);
+}
+
+void sleep_ms(int ms) { Sleep(ms); }
+
 #endif

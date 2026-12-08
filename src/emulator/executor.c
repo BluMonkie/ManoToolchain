@@ -1,43 +1,84 @@
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 
 #include "executor.h"
 #include "decoder.h"
 #include "common/io.h"
+#include "defs.h"
+
+const uint64_t TICKS_PER_SECOND = 100ULL;
+const uint64_t US_PER_TICK = 1000000ULL / TICKS_PER_SECOND;
 
 static void execute_instruction(System *sys, Instruction inst);
+static void run_cycle(System *sys);
 static void handle_interrupt(System *sys);
 static void execute_mr_instruction(System *sys, Instruction inst);
 static void execute_rr_instruction(System *sys, Instruction inst);
 static void execute_io_instruction(System *sys, Instruction inst);
 
+static void wait_until_us(uint64_t deadline);
+
 void execute_instructions(System *sys) {
+    uint64_t inst_per_tick = 0;
     sys->cpu.FGO = true;
-    while (!sys->halted) {
-        if (!sys->cpu.FGO) {
-            put_output_char((char) sys->cpu.OUTR);
-            sys->cpu.FGO = true;
-        }
-        if (!sys->cpu.FGI && is_input_available()) {
-            sys->cpu.INPR = get_input_char();
-            sys->cpu.FGI = true;
-        }
 
-        if (sys->cpu.IEN && (sys->cpu.FGI || sys->cpu.FGO)) {
-            handle_interrupt(sys);
+    if (sys->freq > 0) {
+        inst_per_tick = sys->freq / TICKS_PER_SECOND;
+        if (inst_per_tick == 0) inst_per_tick = 1;
+    } else {
+        while (!sys->halted) {
+            run_cycle(sys);
         }
-
-        Word inst_word = sys->mem.data[sys->cpu.PC];
-        
-        Instruction inst = decode_instruction(inst_word);
-        if (inst.opcode == INST_INVALID) {
-            fprintf(stderr, "Error: Invalid instruction %x at %x.\n", inst_word, sys->cpu.PC);
-            exit(EXIT_FAILURE);
-        }
-        sys->cpu.PC = address_inc(sys->cpu.PC);
-
-        execute_instruction(sys, inst);
+        return;
     }
+
+    uint64_t next = now_us();
+    while (!sys->halted) {
+        uint64_t inst_counter = 0;
+        
+        while (!sys->halted && inst_counter < inst_per_tick) {
+            inst_counter++;
+            run_cycle(sys);
+        }
+        if (sys->halted) break;
+
+        next = next + US_PER_TICK;
+        uint64_t current = now_us();
+
+        // Reset clock if fell wayy too behind
+        if (current > next + 50000ULL) {
+            next = now_us();
+        }
+
+        wait_until_us(next);
+    }
+}
+
+static void run_cycle(System *sys) {
+    if (!sys->cpu.FGO) {
+        put_output_char((char) sys->cpu.OUTR);
+        sys->cpu.FGO = true;
+    }
+    if (!sys->cpu.FGI && is_input_available()) {
+        sys->cpu.INPR = get_input_char();
+        sys->cpu.FGI = true;
+    }
+
+    if (sys->cpu.IEN && (sys->cpu.FGI || sys->cpu.FGO)) {
+        handle_interrupt(sys);
+    }
+
+    Word inst_word = sys->mem.data[sys->cpu.PC];
+    
+    Instruction inst = decode_instruction(inst_word);
+    if (inst.opcode == INST_INVALID) {
+        fprintf(stderr, "Error: Invalid instruction %x at %x.\n", inst_word, sys->cpu.PC);
+        exit(EXIT_FAILURE);
+    }
+    sys->cpu.PC = address_inc(sys->cpu.PC);
+
+    execute_instruction(sys, inst);
 }
 
 static void handle_interrupt(System *sys) {
@@ -193,5 +234,14 @@ static void execute_io_instruction(System *sys, Instruction inst) {
             break;
         default:
             break;
+    }
+}
+
+static void wait_until_us(uint64_t deadline) {
+    uint64_t current;
+    while ((current = now_us()) < deadline) {
+        if ((deadline - current) > 2000ULL) {
+            sleep_ms(1);
+        }
     }
 }

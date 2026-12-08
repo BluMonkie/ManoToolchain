@@ -133,4 +133,12 @@ void put_output_char(char c) {
     putchar((unsigned char)c);
 }
 
+uint64_t now_us() {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000000ULL + (uint64_t)(ts.tv_nsec / 1000ULL);
+}
+
+void sleep_ms(int ms) { usleep(ms * 1000); }
+
 #endif

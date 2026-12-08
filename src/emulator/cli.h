@@ -1,6 +1,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stdint.h>
 
 typedef struct {
     bool had_error;
@@ -8,6 +9,7 @@ typedef struct {
     bool print_help;
     bool print_version;
     char *input_file_path;
+    uint64_t freq;
 } CliOptions;
 
 CliOptions parse_cli_arguments(int argc, char **argv);
