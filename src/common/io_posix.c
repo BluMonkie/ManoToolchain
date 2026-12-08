@@ -35,7 +35,7 @@ static void handle_sigint(int sig) {
 
 void io_init(void) {
     // Disable output buffering
-    setvbuf(stdout, NULL, _IONBF, 0);
+    setvbuf(stdout, NULL, _IOFBF, 0);
 
     // Only configure raw mode if stdin is an interactive terminal (skip for pipes/files)
     if (isatty(STDIN_FILENO) && !terminal_initialized) {
@@ -74,6 +74,7 @@ void io_init(void) {
 }
 
 void io_cleanup(void) {
+    fflush(stdout);
     restore_terminal();
 }
 

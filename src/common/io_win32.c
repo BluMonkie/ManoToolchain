@@ -38,8 +38,8 @@ void io_init() {
     }
     
     
-    // disable output buffering and enable ansi escape sequences
-    setvbuf(stdout, NULL, _IONBF, 0);
+    // enable output buffering and enable ansi escape sequences
+    setvbuf(stdout, NULL, _IOFBF, 0);
     
     if (GetConsoleMode(hStdout, &original_mode_stdout)) {
         is_console_out = true;
@@ -57,9 +57,15 @@ void io_init() {
     }
     signal(SIGINT, handle_sigint);
 }
+
 void io_cleanup() {
+    fflush(stdout);
     if (is_console_in) SetConsoleMode(hStdin, original_mode_stdin);
     if (is_console_out) SetConsoleMode(hStdout, original_mode_stdout);
+}
+
+void io_flush(void) {
+    fflush(stdout);
 }
 
 bool is_input_available() {

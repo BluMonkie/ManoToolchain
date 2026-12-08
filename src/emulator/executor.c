@@ -9,8 +9,10 @@
 
 const uint64_t TICKS_PER_SECOND = 100ULL;
 const uint64_t US_PER_TICK = 1000000ULL / TICKS_PER_SECOND;
+const uint64_t INP_POLL_FREQ_UNBOUND = 512;
 
 static void execute_instruction(System *sys, Instruction inst);
+static void check_io(System *sys);
 static void run_cycle(System *sys);
 static void handle_interrupt(System *sys);
 static void execute_mr_instruction(System *sys, Instruction inst);
@@ -27,8 +29,15 @@ void execute_instructions(System *sys) {
         inst_per_tick = sys->freq / TICKS_PER_SECOND;
         if (inst_per_tick == 0) inst_per_tick = 1;
     } else {
+        uint64_t inst_count = 0;
         while (!sys->halted) {
             run_cycle(sys);
+            
+            if (inst_count++ >= INP_POLL_FREQ_UNBOUND) {
+                check_io(sys);
+
+                inst_count = 0;
+            }
         }
         return;
     }
@@ -37,6 +46,8 @@ void execute_instructions(System *sys) {
     while (!sys->halted) {
         uint64_t inst_counter = 0;
         
+        check_io(sys);
+
         while (!sys->halted && inst_counter < inst_per_tick) {
             inst_counter++;
             run_cycle(sys);
@@ -55,14 +66,18 @@ void execute_instructions(System *sys) {
     }
 }
 
+static void check_io(System *sys) {
+    if (!sys->cpu.FGI && is_input_available()) {
+        sys->cpu.INPR = get_input_char();
+        sys->cpu.FGI = true;
+    }
+    fflush(stdout);
+}
+
 static void run_cycle(System *sys) {
     if (!sys->cpu.FGO) {
         put_output_char((char) sys->cpu.OUTR);
         sys->cpu.FGO = true;
-    }
-    if (!sys->cpu.FGI && is_input_available()) {
-        sys->cpu.INPR = get_input_char();
-        sys->cpu.FGI = true;
     }
 
     if (sys->cpu.IEN && (sys->cpu.FGI || sys->cpu.FGO)) {
@@ -211,6 +226,7 @@ static void execute_io_instruction(System *sys, Instruction inst) {
         case INST_INP:
             sys->cpu.AC = (sys->cpu.AC & 0xFF00u) | sys->cpu.INPR;
             sys->cpu.FGI = false;
+            check_io(sys);
             break;
         case INST_OUT:
             sys->cpu.OUTR = sys->cpu.AC;
