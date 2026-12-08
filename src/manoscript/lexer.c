@@ -13,6 +13,7 @@ static void scan_asm(LexerState *state);
 static void scan_number(LexerState *state, char first);
 static void scan_character_literal(LexerState *state);
 static void scan_string_literal(LexerState *state);
+static char escape_character(LexerState *state);
 static void skip_single_comment(LexerState *state);
 
 static char advance(LexerState *state);
@@ -30,8 +31,8 @@ static void skip_whitespace(LexerState *state);
 
 static bool is_alpha(char c);
 static bool is_number(char c);
-static bool is_hex_digit(char c);
 static bool is_alphanumeric(char c);
+static int hex_value_digit(char c);
 static bool is_at_end(LexerState *state);
 
 static void error(LexerState *state, const char *msg, ...);
@@ -272,35 +273,7 @@ static void scan_character_literal(LexerState *state) {
     unsigned char c = (unsigned char) advance(state);
 
     if (c == '\\') {
-        if (is_at_end(state)) {
-            error(state, "expected character, got EOF");
-            return;
-        }
-
-        char c1 = advance(state);
-
-        switch (c1) {
-            case 'n':
-                c = '\n';
-                break;
-            case 'r':
-                c = '\r';
-                break;
-            case 't':
-                c = '\t';
-                break;
-            case '0':
-                c = '\0';
-                break;
-            case '\\':
-                c = '\\';
-                break;
-            case '\'':
-                c = '\'';
-                break;
-            default:
-                error(state, "unsupported escape code \\%c", c1);
-        }
+        c = escape_character(state);
     }
 
     consume(state, '\'');
@@ -315,38 +288,7 @@ static void scan_string_literal(LexerState *state) {
         unsigned char c = (unsigned char) advance(state);
 
         if (c == '\\') {        
-            if (is_at_end(state)) {
-                error(state, "expected character, got EOF");
-                return;
-            }
-
-            char c1 = advance(state);
-
-            switch (c1) {
-                case 'n':
-                    c = '\n';
-                    break;
-                case 'r':
-                    c = '\r';
-                    break;
-                case 't':
-                    c = '\t';
-                    break;
-                case '0':
-                    c = '\0';
-                    break;
-                case '\\':
-                    c = '\\';
-                    break;
-                case '\'':
-                    c = '\'';
-                    break;
-                case '\"':
-                    c = '\"';
-                    break;
-                default:
-                    error(state, "unsupported escape code \\%c", c1);
-            }
+            c = escape_character(state);
         }
 
         vector_push(&sb, &c);
@@ -370,6 +312,72 @@ static void scan_string_literal(LexerState *state) {
     };
 
     vector_push(&state->tokens, &token);    
+}
+
+static char escape_character(LexerState *state) {
+    if (is_at_end(state)) {
+        error(state, "expected character, got EOF");
+        return '\0';
+    }
+
+    char c;
+    char c1 = advance(state);
+
+    switch (c1) {
+        case 'n':
+            c = '\n';
+            break;
+        case 'r':
+            c = '\r';
+            break;
+        case 't':
+            c = '\t';
+            break;
+        case '0':
+            c = '\0';
+            break;
+        case '\\':
+            c = '\\';
+            break;
+        case '\'':
+            c = '\'';
+            break;
+        case '\"':
+            c = '\"';
+            break;
+        case 'e':
+            c = '\x1b';
+            break;
+        case 'b':
+            c = '\b';
+            break;
+        case 'x': {
+            if (is_at_end(state)) {
+                error(state, "unterminated hex escape sequence");
+                return '\0';
+            }
+            int h1 = hex_value_digit(advance(state));
+            
+            if (is_at_end(state)) {
+                error(state, "unterminated hex escape sequence");
+                return '\0';
+            }
+            int h2 = hex_value_digit(advance(state));
+
+            if (h1 < 0 || h2 < 0) {
+                error(state, "invalid hex escape sequence; expected two hex digits");
+                c = '\0';
+            } else {
+                c = (char) ((h1 << 4) | h2);
+            }
+            break;
+        }
+        default:
+            error(state, "unsupported escape code \\%c", c1);
+            c = '\0';
+    }
+
+    return c;
 }
 
 static void skip_single_comment(LexerState *state) {
@@ -473,13 +481,21 @@ static bool is_number(char c) {
     return c >= '0' && c <= '9';
 }
 
-static bool is_hex_digit(char c) {
-    return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
-}
-
 static bool is_alphanumeric(char c) {
     return is_alpha(c) || is_number(c);
 }
+
+static int hex_value_digit(char c) {
+    if (c >= '0' && c <= '9') {
+        return c - '0';
+    } else if (c >= 'a' && c <= 'f') {
+        return c - 'a';
+    } else if (c >= 'A' && c <= 'F') {
+        return c - 'A';
+    }
+    return -1;
+}
+
 
 static bool is_at_end(LexerState *state) {
     return state->src[state->current] == '\0';
