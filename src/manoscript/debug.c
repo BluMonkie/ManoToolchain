@@ -48,10 +48,12 @@ static const char *const TOKEN_TYPE_NAMES[] = {
     [TOKEN_VAR] = "TOKEN_VAR",
     [TOKEN_FUN] = "TOKEN_FUN",
     [TOKEN_STRUCT] = "TOKEN_STRUCT",
+    [TOKEN_ENUM] = "TOKEN_ENUM",
     [TOKEN_ASM] = "TOKEN_ASM",
     [TOKEN_IF] = "TOKEN_IF",
     [TOKEN_ELSE] = "TOKEN_ELSE",
     [TOKEN_WHILE] = "TOKEN_WHILE",
+    [TOKEN_REPEAT] = "TOKEN_REPEAT",
     [TOKEN_TRUE] = "TOKEN_TRUE",
     [TOKEN_FALSE] = "TOKEN_FALSE",
     [TOKEN_AS] = "TOKEN_AS",
@@ -736,6 +738,64 @@ static void print_stmt(FILE *stream, Stmt *stmt, const char *prefix, bool last) 
         case STMT_RETURN:
             print_node(stream, prefix, last, "ReturnStmt");
             break;
+
+        case STMT_ENUMDECL: {
+            if (stmt->enum_decl.identifier) {
+                snprintf(label, sizeof(label), "EnumDecl: %.*s",
+                    (int)stmt->enum_decl.identifier->lexeme.len,
+                    stmt->enum_decl.identifier->lexeme.start);
+            } else {
+                snprintf(label, sizeof(label), "EnumDecl: <null>");
+            }
+            print_node(stream, prefix, last, label);
+
+            char child_prefix[1024];
+            snprintf(child_prefix, sizeof(child_prefix),
+                "%s%s", prefix, last ? "    " : "|   ");
+
+            for (size_t i = 0; i < stmt->enum_decl.variants.size; i++) {
+                EnumVariant *v = vector_at(&stmt->enum_decl.variants, i);
+                bool is_last = (i == stmt->enum_decl.variants.size - 1);
+                char var_label[128];
+                if (v->identifier) {
+                    snprintf(var_label, sizeof(var_label), "%.*s = %d",
+                        (int)v->identifier->lexeme.len,
+                        v->identifier->lexeme.start,
+                        v->index);
+                } else {
+                    snprintf(var_label, sizeof(var_label), "<null> = %d", v->index);
+                }
+                print_node(stream, child_prefix, is_last, var_label);
+            }
+            break;
+        }
+
+        case STMT_REPEAT: {
+            print_node(stream, prefix, last, "RepeatStmt");
+
+            char child_prefix[1024];
+            snprintf(child_prefix, sizeof(child_prefix),
+                "%s%s", prefix, last ? "    " : "|   ");
+
+            print_node(stream, child_prefix, false, "Count");
+            char count_prefix[2048];
+            snprintf(count_prefix, sizeof(count_prefix), "%s|   ", child_prefix);
+            print_expr(stream, stmt->repeat.count, count_prefix, true);
+
+            print_node(stream, child_prefix, true, "Body");
+            char body_prefix[2048];
+            snprintf(body_prefix, sizeof(body_prefix), "%s    ", child_prefix);
+            if (stmt->repeat.body) {
+                Stmt body_stmt = {
+                    .type = STMT_BLOCK,
+                    .block = stmt->repeat.body->block,
+                };
+                print_stmt(stream, &body_stmt, body_prefix, true);
+            } else {
+                print_node(stream, body_prefix, true, "<null>");
+            }
+            break;
+        }
 
         case STMT_PSEUDO_EN_BUILTIN:
         case STMT_PSEUDO_DIS_BUILTIN:

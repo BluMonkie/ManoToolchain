@@ -152,6 +152,17 @@ bool symbol_define_struct(SymbolMap *map, StructDeclStmt *str, bool is_builtin) 
     return true;
 }
 
+bool symbol_define_enum(SymbolMap *map, EnumDeclStmt *en, bool is_builtin) {
+    Symbol *sym = symbol_define_symbol(map, en->identifier->lexeme, SYMBOL_ENUM, is_builtin);
+    if (sym == nullptr) {
+        return false;
+    }
+
+    sym->en.stmt = en;
+
+    return true;
+}
+
 bool symbol_exists(SymbolMap *map, StringSlice str, bool is_builtin) {
     return symbol_get_symbol(map, str, is_builtin) != nullptr;
 }
@@ -364,17 +375,26 @@ ManoType get_type(SymbolMap *map, int line, TypeAst *type) {
             } else {
                 Symbol *sym = symbol_get_symbol(map, name, type->identifier.builtin);
 
-                if (sym == nullptr) {
+                if (sym == nullptr || (sym->kind != SYMBOL_STRUCT && sym->kind != SYMBOL_ENUM)) {
                     error(map, type->lexeme.line, "type %.*s not found in scope", type->lexeme.len, type->lexeme.start);
                     return INVALID_TYPE;
                 }
 
-                return (ManoType) {
-                    .kind = TYPE_STRUCT,
-                    .str = {
-                        .struct_sym = sym,
-                    },
-                };
+                if (sym->kind == SYMBOL_STRUCT) {
+                    return (ManoType) {
+                        .kind = TYPE_STRUCT,
+                        .str = {
+                            .struct_sym = sym,
+                        },
+                    };
+                } else {
+                    return (ManoType) {
+                        .kind = TYPE_ENUM,
+                        .enum_type = {
+                            .enum_sym = sym,
+                        },
+                    };
+                }
             }
         }
         case TYPEAST_POINTER: {
@@ -408,6 +428,7 @@ size_t get_type_size(ManoType type) {
     switch (type.kind) {
         case TYPE_PRIMITIVE:
         case TYPE_POINTER:
+        case TYPE_ENUM:
             return 1;
         case TYPE_ARRAY:
             return type.array.is_slice ? 2 : type.array.size * get_type_size(*type.array.type);

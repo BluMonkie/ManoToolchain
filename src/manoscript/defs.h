@@ -36,7 +36,7 @@ typedef enum {
     TOKEN_IDENTIFIER, TOKEN_NUMBER, TOKEN_STRING,
     
     // Keywords
-    TOKEN_VAR, TOKEN_FUN, TOKEN_STRUCT, TOKEN_ASM, TOKEN_IF, TOKEN_ELSE, TOKEN_WHILE, TOKEN_REPEAT,
+    TOKEN_VAR, TOKEN_FUN, TOKEN_STRUCT, TOKEN_ENUM, TOKEN_ASM, TOKEN_IF, TOKEN_ELSE, TOKEN_WHILE, TOKEN_REPEAT,
     TOKEN_TRUE, TOKEN_FALSE, TOKEN_AS, TOKEN_BREAK, TOKEN_CONTINUE, TOKEN_RETURN,
     
     // Punctuation
@@ -99,6 +99,7 @@ static inline const char *token_type_lexeme(TokenType type) {
         [TOKEN_VAR]           = "var",
         [TOKEN_FUN]           = "fun",
         [TOKEN_STRUCT]        = "struct",
+        [TOKEN_ENUM]          = "enum",
         [TOKEN_ASM]           = "asm",
         [TOKEN_IF]            = "if",
         [TOKEN_ELSE]          = "else",
@@ -183,6 +184,7 @@ typedef enum {
     TYPE_ARRAY,
     TYPE_POINTER,
     TYPE_STRUCT,
+    TYPE_ENUM,
     TYPE_INVALID,
 } ManoTypeKind;
 
@@ -204,6 +206,10 @@ typedef struct {
     Symbol *struct_sym;
 } StructType;
 
+typedef struct {
+    Symbol *enum_sym;
+} EnumType;
+
 struct ManoType {
     ManoTypeKind kind;
     union {
@@ -211,6 +217,7 @@ struct ManoType {
         PointerType pointer;
         ArrayType array;
         StructType str;
+        EnumType enum_type;
     };
 };
 

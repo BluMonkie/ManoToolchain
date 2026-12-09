@@ -108,11 +108,13 @@ typedef struct {
 } CallExpr;
 
 typedef struct StructField StructField;
+typedef struct EnumVariant EnumVariant;
 
 typedef struct {
     Expr *lhs;
     Token *identifier;
     StructField *field;
+    EnumVariant *variant;
 } PropertyExpr;
 
 typedef struct {
@@ -170,6 +172,7 @@ typedef enum {
     STMT_VARDECL,
     STMT_FUNDECL,
     STMT_STRUCTDECL,
+    STMT_ENUMDECL,
     STMT_EXPRESSION,
     STMT_BLOCK,
     STMT_IF,
@@ -201,6 +204,16 @@ typedef struct {
     Token *identifier;
     Vector fields;
 } StructDeclStmt;
+
+struct EnumVariant {
+    Token *identifier;
+    int index;
+};
+
+typedef struct {
+    Token *identifier;
+    Vector variants;
+} EnumDeclStmt;
 
 typedef struct {
     Expr *expr;
@@ -245,6 +258,7 @@ struct Stmt {
         VarDeclStmt var_decl;
         FunDeclStmt fun_decl;
         StructDeclStmt struct_decl;
+        EnumDeclStmt enum_decl;
         ExprStmt expr;
         BlockStmt block;
         IfStmt if_stmt;

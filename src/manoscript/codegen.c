@@ -132,8 +132,8 @@ static void emit_stmt_inst(CodegenState *state, Stmt *stmt) {
             emit_var_decl_inst(state, &stmt->var_decl);
             break;
         case STMT_FUNDECL:
-            break;
         case STMT_STRUCTDECL:
+        case STMT_ENUMDECL:
             break;
         case STMT_EXPRESSION:
             emit_expr_inst(state, stmt->expr.expr);
@@ -1356,6 +1356,19 @@ static void emit_index_expr(CodegenState *state, IndexExpr *expr) {
 }
 
 static void emit_property_expr(CodegenState *state, PropertyExpr *expr) {
+    // Check if its an enum type
+    if (expr->variant != nullptr) {
+        assert(expr->field == nullptr);
+
+        const char *index_c = symbol_get_map_const_number(state->symbols, expr->variant->index);
+        emit(state, (ManoInst) {
+            .type = INST_MEM_LDA,
+            .argument = index_c,
+        });   
+
+        return;
+    }
+
     const char *temp = get_next_temporary(state);
 
     if (expr->lhs->type == EXPR_CALL || expr->lhs->type == EXPR_ASSIGNMENT) {

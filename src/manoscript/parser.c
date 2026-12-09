@@ -1,4 +1,5 @@
 #include <stdbool.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdarg.h>
 #include <vadefs.h>
@@ -13,6 +14,7 @@ static Stmt parse_decl(ParserState *state);
 static Stmt parse_vardecl(ParserState *state);
 static Stmt parse_fundecl(ParserState *state);
 static Stmt parse_structdecl(ParserState *state);
+static Stmt parse_enumdecl(ParserState *state);
 static Stmt parse_statement(ParserState *state);
 static Stmt parse_asm(ParserState *state);
 static Stmt parse_block(ParserState *state);
@@ -102,6 +104,8 @@ static Stmt parse_decl(ParserState *state) {
         return parse_fundecl(state);
     } else if (match(state, TOKEN_STRUCT)) {
         return parse_structdecl(state);
+    } else if (match(state, TOKEN_ENUM)) {
+        return parse_enumdecl(state);
     } else {
         return parse_statement(state);
     }
@@ -160,7 +164,9 @@ static Stmt parse_structdecl(ParserState *state) {
             .type_ast = type_ptr,
         });
 
-        match(state, TOKEN_COMMA);
+        if (!match(state, TOKEN_COMMA) && !check(state, TOKEN_RIGHT_BRACE)) {
+            error(state, peek(state)->lexeme.line, "unexpected token, expected ',' or '}', got %.*s", peek(state)->lexeme.len, peek(state)->lexeme.start);
+        }
     }
 
     if (is_at_end(state) && previous(state)->type != TOKEN_RIGHT_BRACE) {
@@ -172,6 +178,48 @@ static Stmt parse_structdecl(ParserState *state) {
         .struct_decl = {
             .identifier = id,
             .fields = fields,
+        }
+    };
+}
+
+static Stmt parse_enumdecl(ParserState *state) {
+    Token *enum_tok = previous(state);
+    Token *id = consume(state, TOKEN_IDENTIFIER);
+    consume(state, TOKEN_LEFT_BRACE);
+
+    Vector variants = vector_new(sizeof(EnumVariant));
+
+    uint16_t next_id = 0;
+    while (!is_at_end(state) && !match(state, TOKEN_RIGHT_BRACE)) {
+        Token *id = consume(state, TOKEN_IDENTIFIER);
+        
+        if (match(state, TOKEN_EQUAL)) {
+            bool neg = match(state, TOKEN_MINUS);
+            Token *num = consume(state, TOKEN_NUMBER);
+
+            next_id = neg ? -num->data.number.value : num->data.number.value;
+        }
+        
+        vector_push(&variants, &(EnumVariant) {
+            .identifier = id,
+            .index = next_id,
+        });
+
+        next_id++;
+        if (!match(state, TOKEN_COMMA) && !check(state, TOKEN_RIGHT_BRACE)) {
+            error(state, peek(state)->lexeme.line, "unexpected token, expected ',' or '}', got %.*s", peek(state)->lexeme.len, peek(state)->lexeme.start);
+        }
+    }
+
+    if (is_at_end(state) && previous(state)->type != TOKEN_RIGHT_BRACE) {
+        error(state, enum_tok->lexeme.line, "no matching '}' to close enum %.*s, expected '}' got EOF", id->lexeme.len, id->lexeme.start);
+    }
+
+    return (Stmt) {
+        .type = STMT_ENUMDECL,
+        .enum_decl = {
+            .identifier = id,
+            .variants = variants,
         }
     };
 }

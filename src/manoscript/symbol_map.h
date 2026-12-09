@@ -17,6 +17,7 @@ typedef enum {
     SYMBOL_VAR,
     SYMBOL_FUN,
     SYMBOL_STRUCT,
+    SYMBOL_ENUM,
 } SymbolKind;
 
 typedef struct {
@@ -41,6 +42,10 @@ typedef struct {
     Vector fields;
 } SymbolStruct;
 
+typedef struct {
+    EnumDeclStmt *stmt;
+} SymbolEnum;
+
 struct Symbol {
     StringSlice sym_name;
     const char *mangled;
@@ -50,6 +55,7 @@ struct Symbol {
         SymbolVar var;
         SymbolFun fun;
         SymbolStruct str;
+        SymbolEnum en;
     };
 };
 
@@ -102,6 +108,7 @@ bool symbol_define_var(SymbolMap *map, VarDeclStmt *var, bool is_builtin);
 bool symbol_define_var_with_type(SymbolMap *map, VarDeclStmt *var, bool is_builtin, ManoType type);
 bool symbol_define_function(SymbolMap *map, FunDeclStmt *fun, bool is_builtin);
 bool symbol_define_struct(SymbolMap *map, StructDeclStmt *str, bool is_builtin);
+bool symbol_define_enum(SymbolMap *map, EnumDeclStmt *en, bool is_builtin);
 bool symbol_exists(SymbolMap *map, StringSlice str, bool is_builtin);
 bool symbol_exists_in_current_scope(SymbolMap *map, StringSlice str, bool is_builtin);
 Symbol *symbol_get_symbol_in_current_scope(SymbolMap *map, StringSlice str, bool is_builtin);

@@ -16,6 +16,7 @@ static void verify_cyclicity(AnalyzerState *state);
 static void analyze_stmt(AnalyzerState *state, Stmt *stmt);
 static void analyze_var_decl(AnalyzerState *state, VarDeclStmt *stmt);
 static void analyze_struct_decl(AnalyzerState *state, StructDeclStmt *stmt);
+static void analyze_enum_decl(AnalyzerState *state, EnumDeclStmt *stmt);
 static void analyze_fun_decl(AnalyzerState *state, FunDeclStmt *stmt);
 static void analyze_asm(AnalyzerState *state, AsmStmt *stmt);
 static void analyze_if(AnalyzerState *state, IfStmt *stmt);
@@ -165,6 +166,9 @@ static void analyze_stmt(AnalyzerState *state, Stmt *stmt) {
         case STMT_STRUCTDECL:
             analyze_struct_decl(state, &stmt->struct_decl);
             break;
+        case STMT_ENUMDECL:
+            analyze_enum_decl(state, &stmt->enum_decl);
+            break;
         case STMT_ASM:
             analyze_asm(state, &stmt->asm);
             break;
@@ -258,11 +262,22 @@ static void analyze_struct_decl(AnalyzerState *state, StructDeclStmt *stmt) {
     StringSlice name = stmt->identifier->lexeme;
 
     if (symbol_exists_in_current_scope(state->symbols, name, state->is_builtin)) {
-        error(state, stmt->identifier->lexeme.line, "'%.*s' already defined in scope, previous definition at line %d", name.len, name.start, symbol_get_symbol(state->symbols, name, state->is_builtin)->var.stmt->identifier->lexeme.line);
+        error(state, stmt->identifier->lexeme.line, "'%.*s' already defined in scope, previous definition at line %d", name.len, name.start, symbol_get_symbol(state->symbols, name, state->is_builtin)->sym_name);
         return;
     }
 
     symbol_define_struct(state->symbols, stmt, state->is_builtin);
+}
+
+static void analyze_enum_decl(AnalyzerState *state, EnumDeclStmt *stmt) {
+    StringSlice name = stmt->identifier->lexeme;
+
+    if (symbol_exists_in_current_scope(state->symbols, name, state->is_builtin)) {
+        error(state, stmt->identifier->lexeme.line, "'%.*s' already defined in scope, previous definition at line %d", name.len, name.start, symbol_get_symbol(state->symbols, name, state->is_builtin)->sym_name);
+        return;
+    }
+
+    symbol_define_enum(state->symbols, stmt, state->is_builtin);
 }
 
 static void analyze_fun_decl(AnalyzerState *state, FunDeclStmt *stmt) {
@@ -483,7 +498,7 @@ static ManoType analyze_expr(AnalyzerState *state, Expr *expr) {
             type = analyze_property_expr(state, &expr->property);
             break;
         case EXPR_CONSTRUCT:
-            error(state, expr->lexeme.line, "can't create %.*s, struct literal can only be used in initialization, assignment, or call arguments", expr->construct.id->lexeme.len, expr->construct.id->lexeme.start);
+            error(state, expr->lexeme.line, "can't construct %.*s, struct literal can only be used in initialization, assignment, or call arguments", expr->construct.id->lexeme.len, expr->construct.id->lexeme.start);
             type = INVALID_TYPE;
             break;
         case EXPR_CAST:
@@ -576,13 +591,21 @@ static ManoType analyze_identifier_expr(AnalyzerState *state, IdentifierExpr *ex
         error(state, expr->id->lexeme.line, "identifier %.*s not found in scope", name.len, name.start);
         return INVALID_TYPE;
     }
-    if (sym->kind != SYMBOL_VAR) {
+    if (sym->kind == SYMBOL_VAR) {
+        expr->sym = sym;
+        return sym->var.type;
+    } else if (sym->kind == SYMBOL_ENUM) {
+        expr->sym = sym;
+        return (ManoType) {
+            .kind = TYPE_ENUM,
+            .enum_type = {
+                .enum_sym = sym,
+            }
+        };
+    } else {
         error(state, expr->id->lexeme.line, "identifier %.*s is not a variable", name.len, name.start);
         return INVALID_TYPE;    
     }
-
-    expr->sym = sym;
-    return sym->var.type;
 }
 
 static ManoType analyze_assignment_expr(AnalyzerState *state, AssignmentExpr *expr) {
@@ -732,15 +755,32 @@ static ManoType analyze_index_expr(AnalyzerState *state, IndexExpr *expr) {
     return *lhs.array.type;
 }
 
-static ManoType analyze_property_expr(AnalyzerState *state, PropertyExpr *expr) {
-    ManoType lhs = analyze_expr(state, expr->lhs);
+static ManoType analyze_property_enum_expr(AnalyzerState *state, PropertyExpr *expr, ManoType type) {
+    Symbol *sym = type.enum_type.enum_sym;
+    EnumDeclStmt *stmt = sym->en.stmt;
+    Vector variants = stmt->variants;
 
-    if (lhs.kind != TYPE_STRUCT) {
-        error(state, expr->lhs->lexeme.line, "cannot access property of %.*s, it is not a struct type", expr->lhs->lexeme.len, expr->lhs->lexeme.start);
+    EnumVariant *variant = nullptr;
+    for (size_t i = 0; i < variants.size; i++) {
+        EnumVariant *v = vector_at(&variants, i);
+
+        if (sl_equal(v->identifier->lexeme, expr->identifier->lexeme)) {
+            variant = v;
+            break;
+        }
+    }
+
+    if (variant == nullptr) {
+        error(state, expr->identifier->lexeme.line, "enum %.*s has no variant '%.*s'", sym->sym_name.len, sym->sym_name.start, expr->identifier->lexeme.len, expr->identifier->lexeme.start);
         return INVALID_TYPE;
     }
 
-    Symbol *sym = lhs.str.struct_sym;
+    expr->variant = variant;
+    return type;
+}
+
+static ManoType analyze_property_struct_expr(AnalyzerState *state, PropertyExpr *expr, ManoType type) {
+    Symbol *sym = type.str.struct_sym;
     SymbolStruct *str = &sym->str;
     Vector fields = str->fields;
     StructField *field = nullptr;
@@ -761,6 +801,19 @@ static ManoType analyze_property_expr(AnalyzerState *state, PropertyExpr *expr) 
 
     expr->field = field;
     return field->resolved_type;
+}
+
+static ManoType analyze_property_expr(AnalyzerState *state, PropertyExpr *expr) {
+    ManoType lhs = analyze_expr(state, expr->lhs);
+
+    if (lhs.kind == TYPE_STRUCT) {
+        return analyze_property_struct_expr(state, expr, lhs);
+    } else if (lhs.kind == TYPE_ENUM) {
+        return analyze_property_enum_expr(state, expr, lhs);
+    } else {
+        error(state, expr->lhs->lexeme.line, "cannot access property of %.*s, it is not a struct or enum type", expr->lhs->lexeme.len, expr->lhs->lexeme.start);
+        return INVALID_TYPE;
+    }
 }
 
 static ManoType analyze_construct_expr(AnalyzerState *state, ConstructExpr *expr) {
@@ -915,6 +968,8 @@ static bool match_type(ManoType t1, ManoType t2) {
             return false;
         case TYPE_STRUCT:
             return t1.str.struct_sym == t2.str.struct_sym;
+        case TYPE_ENUM:
+            return t1.enum_type.enum_sym == t2.enum_type.enum_sym;
         case TYPE_INVALID:
             return true;
         case TYPE_VOID:
@@ -952,6 +1007,13 @@ static const char *get_type_name(AnalyzerState *state, ManoType type) {
         }
         case TYPE_STRUCT: {
             StringSlice name = type.str.struct_sym->sym_name;
+
+            char *buf = arena_alloc(&state->arena, name.len + 1);
+            snprintf(buf, name.len + 1, "%.*s", (int) name.len, name.start);
+            return buf;
+        }
+        case TYPE_ENUM: {
+            StringSlice name = type.enum_type.enum_sym->sym_name;
 
             char *buf = arena_alloc(&state->arena, name.len + 1);
             snprintf(buf, name.len + 1, "%.*s", (int) name.len, name.start);
