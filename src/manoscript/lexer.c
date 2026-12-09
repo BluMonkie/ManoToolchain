@@ -50,6 +50,7 @@ static const Keyword KEYWORDS[] = {
     {"if", TOKEN_IF},
     {"else", TOKEN_ELSE},
     {"while", TOKEN_WHILE},
+    {"repeat", TOKEN_REPEAT},
     {"true", TOKEN_TRUE},
     {"false", TOKEN_FALSE},
     {"as", TOKEN_AS},

@@ -27,6 +27,7 @@ static void emit_asm_inst(CodegenState *state, AsmStmt *stmt);
 static void emit_block_inst(CodegenState *state, BlockStmt *stmt);
 static void emit_if_inst(CodegenState *state, IfStmt *stmt);
 static void emit_while_inst(CodegenState *state, WhileStmt *stmt);
+static void emit_repeat_inst(CodegenState *state, RepeatStmt *stmt);
 static void emit_break_inst(CodegenState *state);
 static void emit_continue_inst(CodegenState *state);
 static void emit_return_inst(CodegenState *state);
@@ -149,6 +150,9 @@ static void emit_stmt_inst(CodegenState *state, Stmt *stmt) {
         case STMT_WHILE:
             emit_while_inst(state, &stmt->while_stmt);
             break;
+        case STMT_REPEAT:
+            emit_repeat_inst(state, &stmt->repeat);
+            break;
         case STMT_BREAK:
             emit_break_inst(state);
             break;
@@ -260,7 +264,50 @@ static void emit_while_inst(CodegenState *state, WhileStmt *stmt) {
     });
 
     set_pending_label(state, endl_l);
+}
 
+static void emit_repeat_inst(CodegenState *state, RepeatStmt *stmt) {
+    const char *counter = get_next_temporary(state);
+    const char *cont_l = get_next_label_immediate(state);
+    const char *loop_l = get_next_label(state);
+    const char *endl_l = get_next_label(state);
+
+    emit_expr_inst(state, stmt->count);
+    emit(state, (ManoInst) {
+        .type = INST_REG_CMA,
+    });
+    emit(state, (ManoInst) {
+        .type = INST_MEM_STA,
+        .argument = counter,
+    });
+    emit(state, (ManoInst) {
+        .type = INST_MEM_BUN,
+        .argument = cont_l,
+        .comment = debug_message(state, "check initial count"),
+    });
+    
+    vector_push(&state->loop_labels, &(LoopLabel) {
+        .start = cont_l,
+        .end = endl_l,
+    });
+    
+    set_pending_label(state, loop_l);
+    emit_stmt_inst(state, stmt->body);
+
+    state->loop_labels.size--;
+
+    emit(state, (ManoInst) {
+        .type = INST_MEM_ISZ,
+        .argument = counter,
+        .label = cont_l,
+    });
+    emit(state, (ManoInst) {
+        .type = INST_MEM_BUN,
+        .argument = loop_l,
+        .comment = debug_message(state, "repeat -> loop body"),
+    });
+    set_pending_label(state, endl_l);
+    pop_temporary(state);
 }
 
 static void emit_break_inst(CodegenState *state) {

@@ -36,7 +36,7 @@ typedef enum {
     TOKEN_IDENTIFIER, TOKEN_NUMBER, TOKEN_STRING,
     
     // Keywords
-    TOKEN_VAR, TOKEN_FUN, TOKEN_STRUCT, TOKEN_ASM, TOKEN_IF, TOKEN_ELSE, TOKEN_WHILE,
+    TOKEN_VAR, TOKEN_FUN, TOKEN_STRUCT, TOKEN_ASM, TOKEN_IF, TOKEN_ELSE, TOKEN_WHILE, TOKEN_REPEAT,
     TOKEN_TRUE, TOKEN_FALSE, TOKEN_AS, TOKEN_BREAK, TOKEN_CONTINUE, TOKEN_RETURN,
     
     // Punctuation
@@ -103,6 +103,7 @@ static inline const char *token_type_lexeme(TokenType type) {
         [TOKEN_IF]            = "if",
         [TOKEN_ELSE]          = "else",
         [TOKEN_WHILE]         = "while",
+        [TOKEN_REPEAT]        = "repeat",
         [TOKEN_TRUE]          = "true",
         [TOKEN_FALSE]         = "false",
         [TOKEN_AS]            = "as",

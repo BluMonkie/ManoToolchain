@@ -174,6 +174,7 @@ typedef enum {
     STMT_BLOCK,
     STMT_IF,
     STMT_WHILE,
+    STMT_REPEAT,
     STMT_ASM,
     STMT_BREAK,
     STMT_CONTINUE,
@@ -221,6 +222,11 @@ typedef struct {
 } WhileStmt;
 
 typedef struct {
+    Expr *count;
+    Stmt *body;
+} RepeatStmt;
+
+typedef struct {
     Token *asm;
     const char *substituted;
 } AsmStmt;
@@ -243,6 +249,7 @@ struct Stmt {
         BlockStmt block;
         IfStmt if_stmt;
         WhileStmt while_stmt;
+        RepeatStmt repeat;
         AsmStmt asm;
     };
 };

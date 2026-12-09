@@ -20,6 +20,7 @@ static void analyze_fun_decl(AnalyzerState *state, FunDeclStmt *stmt);
 static void analyze_asm(AnalyzerState *state, AsmStmt *stmt);
 static void analyze_if(AnalyzerState *state, IfStmt *stmt);
 static void analyze_while(AnalyzerState *state, WhileStmt *stmt);
+static void analyze_repeat(AnalyzerState *state, RepeatStmt *stmt);
 static void analyze_break(AnalyzerState *state, int line);
 static void analyze_continue(AnalyzerState *state, int line);
 static void analyze_return(AnalyzerState *state, int line);
@@ -175,6 +176,9 @@ static void analyze_stmt(AnalyzerState *state, Stmt *stmt) {
             break;
         case STMT_WHILE:
             analyze_while(state, &stmt->while_stmt);
+            break;
+        case STMT_REPEAT:
+            analyze_repeat(state, &stmt->repeat);
             break;
         case STMT_EXPRESSION:
             analyze_expr(state, stmt->expr.expr);
@@ -415,6 +419,17 @@ static void analyze_while(AnalyzerState *state, WhileStmt *stmt) {
     ManoType t1 = analyze_expr(state, stmt->condition);
     if ((t1.kind != TYPE_INVALID && t1.kind != TYPE_PRIMITIVE) || (t1.primitive != PRIMITIVE_BOOL && t1.primitive != PRIMITIVE_I16 && t1.primitive != PRIMITIVE_U16)) {
         error(state, stmt->condition->lexeme.line, "while statement condition type mismatch, expected bool, i16 or u16, got %s", get_type_name(state, t1));
+    }
+
+    state->loop_depth++;
+    analyze_stmt(state, stmt->body);
+    state->loop_depth--;
+}
+
+static void analyze_repeat(AnalyzerState *state, RepeatStmt *stmt) {
+    ManoType t1 = analyze_expr(state, stmt->count);
+    if ((t1.kind != TYPE_INVALID && t1.kind != TYPE_PRIMITIVE) || (t1.primitive != PRIMITIVE_I16 && t1.primitive != PRIMITIVE_U16)) {
+        error(state, stmt->count->lexeme.line, "repeat statement count type mismatch, expected i16 or u16, got %s", get_type_name(state, t1));
     }
 
     state->loop_depth++;

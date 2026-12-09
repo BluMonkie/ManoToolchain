@@ -18,6 +18,7 @@ static Stmt parse_asm(ParserState *state);
 static Stmt parse_block(ParserState *state);
 static Stmt parse_if_stmt(ParserState *state);
 static Stmt parse_while_stmt(ParserState *state);
+static Stmt parse_repeat_stmt(ParserState *state);
 static Stmt parse_break_stmt(ParserState *state);
 static Stmt parse_continue_stmt(ParserState *state);
 static Stmt parse_return_stmt(ParserState *state);
@@ -248,6 +249,9 @@ static Stmt parse_statement(ParserState *state) {
         case TOKEN_WHILE:
             advance(state);
             return parse_while_stmt(state);
+        case TOKEN_REPEAT:
+            advance(state);
+            return parse_repeat_stmt(state);
         case TOKEN_BREAK:
             advance(state);
             return parse_break_stmt(state);
@@ -369,6 +373,31 @@ static Stmt parse_while_stmt(ParserState *state) {
         .lexeme = lexeme,
         .while_stmt = {
             .condition = arena_alloc_type(&state->arena, sizeof(expr), &expr),
+            .body = arena_alloc_type(&state->arena, sizeof(body), &body),
+        }
+    };
+}
+
+static Stmt parse_repeat_stmt(ParserState *state) {
+    Token *repeat_tok = previous(state);
+
+    consume(state, TOKEN_LEFT_PAREN);
+    Expr count = parse_expr(state);
+    consume(state, TOKEN_RIGHT_PAREN);
+
+    StringSlice lexeme = {
+        .start = repeat_tok->lexeme.start,
+        .len = previous(state)->lexeme.start - repeat_tok->lexeme.start + previous(state)->lexeme.len,
+        .line = repeat_tok->lexeme.line,
+    };
+
+    Stmt body = parse_decl(state);
+
+    return (Stmt) {
+        .type = STMT_REPEAT,
+        .lexeme = lexeme,
+        .repeat = {
+            .count = arena_alloc_type(&state->arena, sizeof(count), &count),
             .body = arena_alloc_type(&state->arena, sizeof(body), &body),
         }
     };
