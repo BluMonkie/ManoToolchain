@@ -10,6 +10,8 @@ static HANDLE hStdin;
 static HANDLE hStdout;
 static DWORD original_mode_stdin;
 static DWORD original_mode_stdout;
+static UINT original_in_cp;
+static UINT original_out_cp;
 static bool is_console_in = false;
 static bool is_console_out = false;
 static bool input_eof = false;
@@ -35,11 +37,13 @@ void io_init() {
         raw_mode_in |= ENABLE_VIRTUAL_TERMINAL_INPUT;
         
         SetConsoleMode(hStdin, raw_mode_in);
+        original_in_cp = GetConsoleCP();
+        SetConsoleCP(CP_UTF8);
     }
     
     
     // enable output buffering and enable ansi escape sequences
-    setvbuf(stdout, NULL, _IOFBF, 0);
+    setvbuf(stdout, NULL, _IOFBF, BUFSIZ);
     
     if (GetConsoleMode(hStdout, &original_mode_stdout)) {
         is_console_out = true;
@@ -48,6 +52,8 @@ void io_init() {
         raw_mode_out |= ENABLE_VIRTUAL_TERMINAL_PROCESSING;
         
         SetConsoleMode(hStdout, raw_mode_out);
+        original_out_cp = GetConsoleOutputCP();
+        SetConsoleOutputCP(CP_UTF8);
     }
 
     if (atexit(io_cleanup) != 0) {
@@ -60,8 +66,14 @@ void io_init() {
 
 void io_cleanup() {
     fflush(stdout);
-    if (is_console_in) SetConsoleMode(hStdin, original_mode_stdin);
-    if (is_console_out) SetConsoleMode(hStdout, original_mode_stdout);
+    if (is_console_in) { 
+        SetConsoleMode(hStdin, original_mode_stdin);
+        SetConsoleCP(original_in_cp);
+    }
+    if (is_console_out) { 
+        SetConsoleMode(hStdout, original_mode_stdout);
+        SetConsoleCP(original_out_cp);
+    }
 }
 
 void io_flush(void) {
