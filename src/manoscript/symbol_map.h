@@ -32,6 +32,8 @@ typedef struct {
     VarDeclStmt *stmt;
     ManoType type;
     SymbolFun *owner;
+    int value;
+    bool is_top_level;
 } SymbolVar;
 
 typedef struct {

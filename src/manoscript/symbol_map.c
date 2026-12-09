@@ -111,6 +111,7 @@ bool symbol_define_function(SymbolMap *map, FunDeclStmt *fun, bool is_builtin) {
         symbol_define_var(map, param, false);
 
         Symbol *param_sym = symbol_get_symbol(map, param->identifier->lexeme, false);
+        param_sym->var.owner = &sym->fun;
         vector_push(&params, &param_sym);
     }
     sym->fun.params = params;
@@ -120,8 +121,8 @@ bool symbol_define_function(SymbolMap *map, FunDeclStmt *fun, bool is_builtin) {
 
         symbol_define_var(map, output, false);
         sym->fun.return_sym = symbol_get_symbol(map, output->identifier->lexeme, false);
-
         fun->output->sym = sym->fun.return_sym;
+        sym->fun.return_sym->var.owner = &sym->fun;
     }
     
     map->fun_count++;

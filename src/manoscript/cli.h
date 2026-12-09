@@ -9,6 +9,7 @@ typedef struct {
     bool print_version;
     bool dump_tokens;
     bool dump_ast;
+    bool optimize;
     char *input_file_path;
     char *output_file_path;
 } CliOptions;

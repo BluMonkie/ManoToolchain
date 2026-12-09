@@ -7,6 +7,7 @@
 #include "common/file.h"
 #include "lexer.h"
 #include "debug.h"
+#include "optimizer.h"
 #include "parser.h"
 #include "cli.h"
 #include "symbol_map.h"
@@ -123,6 +124,15 @@ int main(int argc, char **argv) {
     codegen.debug = options.debug;
     emit_instructions(&codegen);
 
+    Vector instructions = codegen.instructions;
+
+    if (options.optimize) {
+        OptimizerState opt = optimizer_new(instructions);
+        optimize_program(&opt);
+        instructions = opt.opti_inst;
+        vector_free(&codegen.instructions);
+    }
+
     if (options.output_file_path == NULL) {
         options.output_file_path = replace_or_add_extension(options.input_file_path, MS_FILE_EXTENSION, MANO_ASM_FILE_EXTENSION);
     }
@@ -137,7 +147,7 @@ int main(int argc, char **argv) {
         fprintf(stderr, "ERROR: Can't write to file %s.\n", options.output_file_path);
         exit(EXIT_FAILURE);
     }
-    write_asm(codegen.instructions, output_file);
+    write_asm(instructions, output_file);
     fclose(output_file);
     free(options.output_file_path);
     
@@ -145,4 +155,5 @@ int main(int argc, char **argv) {
     analyzer_free(&analyzer);
     symbol_map_free(&symbols);
     vector_free(&prog.statements);
+    vector_free(&instructions);
 }

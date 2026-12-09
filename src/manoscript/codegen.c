@@ -36,8 +36,11 @@ static void emit_expr_into(CodegenState *state, Expr *expr, ManoType *target_typ
 static void emit_assignment_expr(CodegenState *state, AssignmentExpr *expr);
 static void emit_binary_expr(CodegenState *state, BinaryExpr *expr);
 static void emit_binary_add_expr(CodegenState *state, const char *temp);
-static void emit_binary_sub_expr(CodegenState *state, const char *temp);
+static bool emit_try_binary_fast_add_expr(CodegenState *state, BinaryExpr *expr);
+static void emit_binary_sub_expr(CodegenState *state, const char *temp, bool indirect);
+static bool emit_try_binary_fast_sub_expr(CodegenState *state, BinaryExpr *expr);
 static void emit_binary_and_expr(CodegenState *state, const char *temp);
+static bool emit_try_binary_fast_and_expr(CodegenState *state, BinaryExpr *expr);
 static void emit_binary_comp_expr(CodegenState *state, BinaryExpr *expr);
 static void emit_binary_arg_intr_expr(CodegenState *state, BinaryExpr *expr, const char *temp);
 static void emit_binary_logical_or(CodegenState *state, BinaryExpr *expr);
@@ -87,7 +90,6 @@ CodegenState codegen_new(Program *program, SymbolMap *symbols) {
 }
 
 void codegen_free(CodegenState *state) {
-    vector_free(&state->instructions);  
     vector_free(&state->temporaries);
     vector_free(&state->loop_labels);
     arena_drop(&state->arena);
@@ -166,6 +168,19 @@ static void emit_var_decl_inst(CodegenState *state, VarDeclStmt *stmt) {
     if (stmt->initializer != nullptr) {
         Symbol *sym = stmt->sym;
         int type_size = get_type_size(sym->var.type);
+
+        // For top levels variables with constant scalar values we can just put the value in the variable storage itself.
+        if (type_size == 1 && stmt->initializer->type == EXPR_LITERAL && sym->var.is_top_level) {
+            LiteralExpr *lit = &stmt->initializer->literal;
+            if (lit->type == LIT_SIGNED_NUMBER || lit->type == LIT_UNSIGNED_NUMBER) {
+                sym->var.value = lit->num;
+            } else {
+                sym->var.value = lit->bool_val;
+            }
+
+            return;
+        }
+
         const char *dest_addr = type_size == 1 ? nullptr : symbol_get_map_address(state->symbols, sym->mangled);
 
         emit_expr_into(state, stmt->initializer, &sym->var.type, sym->mangled, dest_addr);
@@ -572,15 +587,22 @@ static void emit_assignment_expr(CodegenState *state, AssignmentExpr *expr) {
 }
 
 static void emit_binary_expr(CodegenState *state, BinaryExpr *expr) {
-    if (expr->op->type == TOKEN_AMP_AMP) {
-        emit_binary_logical_and(state, expr);
-        return;
-    } else if (expr->op->type == TOKEN_PIPE_PIPE) {
-        emit_binary_logical_or(state, expr);
-        return;
-    }
-
     switch (expr->op->type) {
+        case TOKEN_AMP_AMP:
+            emit_binary_logical_and(state, expr);
+            return;    
+        case TOKEN_PIPE_PIPE:
+            emit_binary_logical_or(state, expr);
+            return;
+        case TOKEN_PLUS:
+            if (emit_try_binary_fast_add_expr(state, expr)) return;
+            else break;
+        case TOKEN_MINUS:
+            if (emit_try_binary_fast_sub_expr(state, expr)) return;
+            else break;
+        case TOKEN_AMP:
+            if (emit_try_binary_fast_and_expr(state, expr)) return;
+            else break;
         case TOKEN_LESS:
         case TOKEN_LESS_EQUAL:
         case TOKEN_GREATER:
@@ -609,7 +631,7 @@ static void emit_binary_expr(CodegenState *state, BinaryExpr *expr) {
             emit_binary_add_expr(state, temp);
             break;
         case TOKEN_MINUS:
-            emit_binary_sub_expr(state, temp);
+            emit_binary_sub_expr(state, temp, false);
             break;
         case TOKEN_AMP:
             emit_binary_and_expr(state, temp);
@@ -637,18 +659,103 @@ static void emit_binary_add_expr(CodegenState *state, const char *temp) {
     });
 }
 
-static void emit_binary_sub_expr(CodegenState *state, const char *temp) {
+static bool can_use_mem_operand(CodegenState *state, Expr *expr, const char **to_add, bool *indirect) {
+    Expr *unpacked = expr;
+    if (expr->type == EXPR_UNARY && expr->unary.op->type == TOKEN_STAR) {
+        unpacked = expr->unary.operand;
+        *indirect = true;
+    } else {
+        *indirect = false;
+    }
+
+    if (unpacked->type == EXPR_LITERAL) {
+        LiteralExpr *lit = &unpacked->literal;
+        assert(lit->type != LIT_STRING);
+        
+        if (lit->type == LIT_SIGNED_NUMBER || lit->type == LIT_UNSIGNED_NUMBER) {
+            *to_add = symbol_get_map_const_number(state->symbols, lit->num);
+        } else {
+            *to_add = symbol_get_map_const_number(state->symbols, lit->bool_val);
+        }
+
+        return true;
+    } else if (unpacked->type == EXPR_IDENTIFIER) {
+        *to_add = unpacked->identifier.sym->mangled;
+        return true;
+    }
+
+    return false;
+}
+
+static bool emit_try_binary_fast_add_expr(CodegenState *state, BinaryExpr *expr) {
+    Expr *lhs = expr->left;
+    Expr *rhs = expr->right;
+
+    Expr *to_eval;
+    const char *to_add;
+    bool indirect = false;
+    
+    // If expr is simple (literal, level 1 pointer or identifier), eval other first and add directly
+    if (can_use_mem_operand(state, lhs, &to_add, &indirect)) {
+        to_eval = rhs;
+    } else if (can_use_mem_operand(state, rhs, &to_add, &indirect)) {
+        to_eval = lhs;
+    } else {
+        return false;
+    }
+
+    emit_expr_inst(state, to_eval);
+    emit(state, (ManoInst) {
+        .type = INST_MEM_ADD,
+        .argument = to_add,
+        .indirect = indirect,
+    });
+
+    return true;
+}
+
+static void emit_binary_sub_expr(CodegenState *state, const char *temp, bool indirect) {
     emit(state, (ManoInst) {
         .type = INST_REG_CMA,
     });
     emit(state, (ManoInst) {
         .type = INST_REG_INC,
     });
-
     emit(state, (ManoInst) {
         .type = INST_MEM_ADD,
         .argument = temp,
+        .indirect = indirect,
     });
+}
+
+static bool emit_try_binary_fast_sub_expr(CodegenState *state, BinaryExpr *expr) {
+    Expr *lhs = expr->left;
+    Expr *rhs = expr->right;
+
+    const char *to_add;
+    bool indirect = false;
+    
+    // If lhs is simple (literal, level 1 pointer or identifier), eval rhs first and add directly
+    if (can_use_mem_operand(state, lhs, &to_add, &indirect)) {
+        emit_expr_inst(state, rhs);
+        emit_binary_sub_expr(state, to_add, indirect);
+
+        return true;
+    } else if (rhs->type == EXPR_LITERAL) {
+        assert(rhs->literal.type != LIT_STRING);
+        int num = rhs->literal.type == LIT_BOOL ? rhs->literal.bool_val : rhs->literal.num;
+        const char *neg_lit = symbol_get_map_const_number(state->symbols, (uint16_t) -num);
+
+        emit_expr_inst(state, lhs);
+        emit(state, (ManoInst) {
+            .type = INST_MEM_ADD,
+            .argument = neg_lit,
+        });
+
+        return true;
+    }
+
+    return false;
 }
 
 static void emit_binary_and_expr(CodegenState *state, const char *temp) {
@@ -656,6 +763,33 @@ static void emit_binary_and_expr(CodegenState *state, const char *temp) {
         .type = INST_MEM_AND,
         .argument = temp,
     });
+}
+
+static bool emit_try_binary_fast_and_expr(CodegenState *state, BinaryExpr *expr) {
+    Expr *lhs = expr->left;
+    Expr *rhs = expr->right;
+
+    Expr *to_eval;
+    const char *to_and;
+    bool indirect = false;
+    
+    // If expr is simple (literal, level 1 pointer or identifier), eval other first and and directly
+    if (can_use_mem_operand(state, lhs, &to_and, &indirect)) {
+        to_eval = rhs;
+    } else if (can_use_mem_operand(state, rhs, &to_and, &indirect)) {
+        to_eval = lhs;
+    } else {
+        return false;
+    }
+
+    emit_expr_inst(state, to_eval);
+    emit(state, (ManoInst) {
+        .type = INST_MEM_AND,
+        .argument = to_and,
+        .indirect = indirect,
+    });
+
+    return true;
 }
 
 static void emit_binary_comp_expr(CodegenState *state, BinaryExpr *expr) {
@@ -1316,14 +1450,22 @@ static void emit_var_data_section(CodegenState *state) {
         if (sym->kind != SYMBOL_VAR) continue;
         if (sym->var.owner != nullptr && !sym->var.owner->is_called) continue;
 
-        size_t size = get_type_size(sym->var.type);
+        // For scalar literals
+        int num = (int16_t) sym->var.value;
+        size_t str_size = snprintf(NULL, 0, "%d", num) + 1;
+        char *buf = num == 0 ? nullptr : arena_alloc(&state->arena, str_size);
+        if (buf != nullptr) {
+            snprintf(buf, str_size, "%d", num);
+        }
+
+        size_t type_size = get_type_size(sym->var.type);
         emit(state, (ManoInst) {
             .type = INST_PSI_DEC,
             .label = sym->mangled,
-            .argument = "0",
+            .argument = buf == nullptr ? "0" : buf,
             .comment = debug_message(state, "var %.*s", sym->sym_name.len, sym->sym_name.start),
         });
-        for (size_t i = 1; i < size; i++) {
+        for (size_t i = 1; i < type_size; i++) {
             emit(state, (ManoInst) {
                 .type = INST_PSI_DEC,
                 .argument = "0",

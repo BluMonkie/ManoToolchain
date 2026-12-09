@@ -223,11 +223,17 @@ static void analyze_var_decl(AnalyzerState *state, VarDeclStmt *stmt) {
         symbol_define_var_with_type(state->symbols, stmt, state->is_builtin, expr_type);
         Symbol *sym = symbol_get_symbol(state->symbols, name, state->is_builtin);
         sym->var.owner = state->current_fun;
+        if (state->current_fun == nullptr && state->loop_depth == 0) {
+            sym->var.is_top_level = true;
+        }
     } else {
         // Explicit type path
         symbol_define_var(state->symbols, stmt, state->is_builtin);
         Symbol *sym = symbol_get_symbol(state->symbols, stmt->identifier->lexeme, state->is_builtin);
         sym->var.owner = state->current_fun;
+        if (state->current_fun == nullptr && state->loop_depth == 0) {
+            sym->var.is_top_level = true;
+        }
         
         if (stmt->initializer != nullptr) {
             ManoType expr_type = stmt->initializer->type == EXPR_CONSTRUCT ? analyze_construct_expr(state, &stmt->initializer->construct) :analyze_expr(state, stmt->initializer);
