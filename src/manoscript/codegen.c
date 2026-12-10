@@ -439,12 +439,12 @@ static void emit_expr_into(CodegenState *state, Expr *expr, ManoType *target_typ
     }
     
     // memcpy
-    const char *r_address;
-    bool r_is_temporary = get_address_of_expr(state, expr, &r_address);
     
     if (expr->type == EXPR_CALL || expr->type == EXPR_ASSIGNMENT) {
         emit_expr_inst(state, expr);
     }
+    const char *r_address;
+    bool r_is_temporary = get_address_of_expr(state, expr, &r_address);
     emit_memcpy_from_address(state, r_address, dest_addr, type_size);
 
     if (r_is_temporary) pop_temporary(state);
@@ -1077,8 +1077,13 @@ static void emit_unary_expr(CodegenState *state, UnaryExpr *expr) {
 }
 
 static void emit_identifier_expr(CodegenState *state, IdentifierExpr *expr) {
-    // const char *label = symbol_get_map_symbol(&state->symbols, expr->id->lexeme, expr->builtin);
-    const char *label = expr->sym->mangled;
+    const char *label;
+    if (expr->sym->kind == SYMBOL_FUN) {
+        label = symbol_get_map_address(state->symbols, expr->sym->mangled);
+    } else {
+        label = expr->sym->mangled;
+    }
+
     emit(state, (ManoInst) {
         .type = INST_MEM_LDA,
         .argument = label,
@@ -1196,12 +1201,122 @@ static bool has_call_expr(Expr *expr) {
     }
 }
 
+static void emit_call_expr_indirect(CodegenState *state, CallExpr *expr) {
+    Expr *callee = expr->callee;
+    FunType funtype = expr->funtype;
+    const char *fun_address = get_next_temporary(state);
+    const char *param_address = get_next_temporary(state);
+
+    emit_expr_inst(state, callee);
+    emit(state, (ManoInst) {
+        .type = INST_MEM_STA,
+        .argument = fun_address,
+    });
+    emit(state, (ManoInst) {
+        .type = INST_MEM_ADD,
+        .argument = symbol_get_map_const_number(state->symbols, 2),
+    });
+    emit(state, (ManoInst) {
+        .type = INST_MEM_STA,
+        .argument = param_address,
+    });
+
+    Vector temps = vector_new(sizeof(char *));
+    for (size_t i = 0; i < expr->arguments.size; i++) {
+        Expr *arg = vector_at(&expr->arguments, i);
+
+        if (!has_call_expr(arg)) continue;
+
+        ManoType param_type = *((ManoType *) vector_at(&funtype.parameter_types, i));
+        int type_size = get_type_size(param_type);
+
+        const char *temp = get_next_temporary(state);
+        for (int j = 1; j < type_size; j++) {
+            get_next_temporary(state);
+        }
+
+        vector_push(&temps, &temp);
+        emit_expr_into(state, arg, &param_type, temp, type_size == 1 ? nullptr : symbol_get_map_address(state->symbols, temp));
+    }
+
+    for (size_t i = funtype.parameter_types.size; i > 0; i--) {
+        Expr *arg = vector_at(&expr->arguments, i - 1);
+        ManoType param_type = *((ManoType *) vector_at(&funtype.parameter_types, i - 1));
+        int type_size = get_type_size(param_type);
+
+        if (!has_call_expr(arg)) {
+            emit_expr_into(state, arg, &param_type, nullptr, param_address);
+        } else {
+            const char *temp;
+            vector_pop(&temps, &temp);
+    
+            if (type_size == 1) {
+                emit(state, (ManoInst) {
+                    .type = INST_MEM_LDA,
+                    .argument = temp,
+                });
+                emit(state, (ManoInst) {
+                    .type = INST_MEM_STA,
+                    .argument = param_address,
+                    .indirect = true,
+                });
+    
+                pop_temporary(state);
+            } else {
+                const char *temp_addr = symbol_get_map_address(state->symbols, temp);
+        
+                emit_memcpy_from_address(state, temp_addr, param_address, type_size);
+        
+                for (int j = 0; j < type_size; j++) {
+                    pop_temporary(state);
+                }
+            }
+        }
+
+        emit(state, (ManoInst) {
+            .type = INST_MEM_LDA,
+            .argument = param_address,
+        });
+        emit(state, (ManoInst) {
+            .type = INST_MEM_ADD,
+            .argument = symbol_get_map_const_number(state->symbols, type_size),
+        });
+        emit(state, (ManoInst) {
+            .type = INST_MEM_STA,
+            .argument = param_address,
+        });
+    }
+
+    vector_free(&temps);
+    
+    emit(state, (ManoInst) {
+        .type = INST_MEM_BSA,
+        .argument = fun_address,
+        .indirect = true,
+    });
+    // param address now points to the return storage
+    if (funtype.return_type != nullptr && get_type_size(*funtype.return_type) > 1) {
+        emit(state, (ManoInst) {
+            .type = INST_MEM_LDA,
+            .argument = param_address,
+        });
+    }
+
+    pop_temporary(state);
+    pop_temporary(state);
+}
+
 static void emit_call_expr(CodegenState *state, CallExpr *expr) {
-    StringSlice name = expr->callee->identifier.id->lexeme;
-    if (expr->callee->identifier.builtin && name.len == 3 && strncmp(name.start, "len", 3) == 0) {
+    if (expr->callee->type == EXPR_IDENTIFIER && expr->callee->identifier.builtin && expr->callee->identifier.id->lexeme.len == 3 && strncmp(expr->callee->identifier.id->lexeme.start, "len", 3) == 0) {
         emit_len_call_expr(state, expr);
         return;
     }
+
+    if (expr->sym == nullptr) {
+        emit_call_expr_indirect(state, expr);
+        return;
+    }
+
 
     Symbol *sym = expr->sym;
     SymbolFun *sym_fun = &sym->fun;
@@ -1504,21 +1619,21 @@ static void emit_data_section(CodegenState *state) {
     emit_address_data_section(state);
 }
 
-static void emit_var_data_section(CodegenState *state) {
-    for (size_t i = 0; i < state->symbols->symbol_map.size; i++) {
-        Symbol *sym = *((Symbol **) vector_at(&state->symbols->symbol_map, i));
-        if (sym->kind != SYMBOL_VAR) continue;
-        if (sym->var.owner != nullptr && !sym->var.owner->is_called) continue;
+static void emit_var(CodegenState *state, Symbol *sym) {
+        SymbolVar *var = &sym->var;
+
+        // if var has already been emitted do nothing
+        if (var->emitted) return;
 
         // For scalar literals
-        int num = (int16_t) sym->var.value;
+        int num = (int16_t) var->value;
         size_t str_size = snprintf(NULL, 0, "%d", num) + 1;
         char *buf = num == 0 ? nullptr : arena_alloc(&state->arena, str_size);
         if (buf != nullptr) {
             snprintf(buf, str_size, "%d", num);
         }
 
-        size_t type_size = get_type_size(sym->var.type);
+        size_t type_size = get_type_size(var->type);
         emit(state, (ManoInst) {
             .type = INST_PSI_DEC,
             .label = sym->mangled,
@@ -1531,6 +1646,17 @@ static void emit_var_data_section(CodegenState *state) {
                 .argument = "0",
             });
         }
+
+        var->emitted = true;
+}
+
+static void emit_var_data_section(CodegenState *state) {
+    for (size_t i = 0; i < state->symbols->symbol_map.size; i++) {
+        Symbol *sym = *((Symbol **) vector_at(&state->symbols->symbol_map, i));
+        if (sym->kind != SYMBOL_VAR) continue;
+        if (sym->var.owner != nullptr && !sym->var.owner->is_called) continue;
+
+        emit_var(state, sym);
     }
 }
 
@@ -1621,6 +1747,7 @@ static void emit_function_section(CodegenState *state) {
 
         FunDeclStmt *stmt = fun_sym->stmt;
         const char *label = sym->mangled;
+        const char *fun_body_l = get_next_label(state);
         const char *fun_end_l = get_next_label(state);
         bool should_load = stmt->output != nullptr && get_type_size(fun_sym->return_sym->var.type) == 1;
 
@@ -1630,8 +1757,25 @@ static void emit_function_section(CodegenState *state) {
             .argument = "0",
             .comment = debug_message(state, "fun %s%.*s", sym->is_builtin ? "@" : "", stmt->identifier->lexeme.len, stmt->identifier->lexeme.start),
         });
+        emit(state, (ManoInst) {
+            .type = INST_MEM_BUN,
+            .argument = fun_body_l,
+            .comment = debug_message(state, "fun %s%.*s", sym->is_builtin ? "@" : "", stmt->identifier->lexeme.len, stmt->identifier->lexeme.start),
+        });
+
+        // Emit parameter storage in reverse order + return storage
+        Vector params = fun_sym->params;
+        for (size_t j = params.size; j > 0; j--) {
+            Symbol *param_sym = *((Symbol **) vector_at(&params, j - 1));
+
+            emit_var(state, param_sym);
+        }
+        if (fun_sym->return_sym != nullptr) {
+            emit_var(state, fun_sym->return_sym);
+        }
 
         state->fun_label = fun_end_l;
+        set_pending_label(state, fun_body_l);
         emit_block_inst(state, stmt->body);
 
         if (should_load) {
@@ -1665,6 +1809,14 @@ static bool get_address_of_expr(CodegenState *state, Expr *expr, const char **ou
             return get_address_of_expr(state, expr->assignment.lhs, out);
         }
         case EXPR_CALL: {
+            if (expr->call.sym == nullptr) {
+                *out = get_next_temporary(state);
+                emit(state, (ManoInst) {
+                    .type = INST_MEM_STA,
+                    .argument = *out,
+                });
+                return true;
+            }
             *out = symbol_get_map_address(state->symbols, expr->call.sym->fun.return_sym->mangled);
             return false;
         }

@@ -9,7 +9,8 @@ typedef struct TypeAst TypeAst;
 typedef enum {
     TYPEAST_IDENTIFIER,
     TYPEAST_POINTER,
-    TYPEAST_ARRAY
+    TYPEAST_ARRAY,
+    TYPEAST_FUN,
 } TypeAstKind;
 
 typedef struct {
@@ -27,6 +28,11 @@ typedef struct {
     bool is_slice;
 } TypeAstArray;
 
+typedef struct {
+    Vector parameter_types;
+    TypeAst *return_type;
+} TypeAstFun;
+
 struct TypeAst {
     TypeAstKind kind;
     StringSlice lexeme;
@@ -34,6 +40,7 @@ struct TypeAst {
         TypeAstIdentifier identifier;
         TypeAstPointer pointer;
         TypeAstArray array;
+        TypeAstFun fun;
     };
 };
 
@@ -105,6 +112,7 @@ typedef struct {
     Expr *callee;
     Symbol *sym;
     Vector arguments;
+    FunType funtype;
 } CallExpr;
 
 typedef struct StructField StructField;

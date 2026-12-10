@@ -185,6 +185,7 @@ typedef enum {
     TYPE_POINTER,
     TYPE_STRUCT,
     TYPE_ENUM,
+    TYPE_FUN,
     TYPE_INVALID,
 } ManoTypeKind;
 
@@ -210,6 +211,11 @@ typedef struct {
     Symbol *enum_sym;
 } EnumType;
 
+typedef struct {
+    Vector parameter_types;
+    ManoType *return_type;
+} FunType;
+
 struct ManoType {
     ManoTypeKind kind;
     union {
@@ -218,6 +224,7 @@ struct ManoType {
         ArrayType array;
         StructType str;
         EnumType enum_type;
+        FunType fun;
     };
 };
 

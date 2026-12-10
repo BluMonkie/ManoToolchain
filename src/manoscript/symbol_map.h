@@ -27,6 +27,7 @@ typedef struct {
     Vector callees;
     VisitState visit_state;
     bool is_called;
+    ManoType type;
 } SymbolFun;
 
 typedef struct {
@@ -35,6 +36,7 @@ typedef struct {
     SymbolFun *owner;
     int value;
     bool is_top_level;
+    bool emitted;
 } SymbolVar;
 
 typedef struct {

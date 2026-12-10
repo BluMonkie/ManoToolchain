@@ -33,4 +33,5 @@ primary = "(" , expr , ")" | LITERAL | [ "@" ] , IDENTIFIER , [ "{" , [ construc
 construct_param = IDENTIFIER , "=" , expr ;
 type = type_postfix;
 type_postfix = type_primary, { ( "*" | ( "[" , [ NUMBER ] , "]" ) ) } ;
-type_primary = ( [ "@" ] , IDENTIFIER ) | ( "(" , type , ")" ) ;
+type_primary = ( [ "@" ] , IDENTIFIER ) | ( "(" , type , ")" ) | type_fun;
+type_fun = "fun" , "(" , [ type , { "," , type } , [ "," ] ] , ")" , [ "->" , type ];

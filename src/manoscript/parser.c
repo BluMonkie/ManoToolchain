@@ -30,6 +30,7 @@ static TypeAst parse_postfix_type(ParserState *state);
 static TypeAst parse_pointer_type(ParserState *state, TypeAst inner);
 static TypeAst parse_array_type(ParserState *state, TypeAst inner);
 static TypeAst parse_primary_type(ParserState *state);
+static TypeAst parse_fun_type(ParserState *state);
 
 static Expr parse_expr(ParserState *state);
 static Expr parse_assignment(ParserState *state);
@@ -542,6 +543,8 @@ static TypeAst parse_primary_type(ParserState *state) {
         consume(state, TOKEN_RIGHT_PAREN);
 
         return inner;
+    } else if (match(state, TOKEN_FUN)) {
+        return parse_fun_type(state);
     }
 
     bool builtin = match(state, TOKEN_AT);
@@ -554,6 +557,42 @@ static TypeAst parse_primary_type(ParserState *state) {
             .builtin = builtin,
         },
         .lexeme = id->lexeme,
+    };
+}
+
+static TypeAst parse_fun_type(ParserState *state) {
+    Token *fun_tok = previous(state);
+
+    TypeAstFun fun = {0};
+
+    fun.parameter_types = vector_new(sizeof(TypeAst));
+
+    consume(state, TOKEN_LEFT_PAREN);
+    while (!is_at_end(state) && !match(state, TOKEN_RIGHT_PAREN)) {
+        TypeAst type = parse_type(state);
+
+        if (peek(state)->type != TOKEN_RIGHT_PAREN) {
+            consume(state, TOKEN_COMMA);
+        }
+        
+        vector_push(&fun.parameter_types, &type);
+    }
+
+    if (match(state, TOKEN_ARROW)) {
+        TypeAst type = parse_type(state);
+        fun.return_type = arena_alloc_type(&state->arena, sizeof(type), &type);
+    }
+
+    StringSlice lexeme = {
+        .start = fun_tok->lexeme.start,
+        .len = previous(state)->lexeme.start - fun_tok->lexeme.start + previous(state)->lexeme.len,
+        .line = fun_tok->lexeme.line,
+    };
+
+    return (TypeAst) {
+        .kind = TYPEAST_FUN,
+        .fun = fun,
+        .lexeme = lexeme,
     };
 }
 

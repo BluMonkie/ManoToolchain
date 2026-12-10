@@ -602,6 +602,14 @@ static ManoType analyze_identifier_expr(AnalyzerState *state, IdentifierExpr *ex
                 .enum_sym = sym,
             }
         };
+    } else if (sym->kind == SYMBOL_FUN) {
+        if (state->current_fun) {
+            vector_push(&state->current_fun->callees, &sym);
+        } else {
+            vector_push(&state->root_callees, &sym);
+        }
+        expr->sym = sym;
+        return sym->fun.type;
     } else {
         error(state, expr->id->lexeme.line, "identifier %.*s is not a variable", name.len, name.start);
         return INVALID_TYPE;    
@@ -660,63 +668,152 @@ static ManoType analyze_len_call_expr(AnalyzerState *state, CallExpr *expr, Expr
     };
 }
 
-static ManoType analyze_call_expr(AnalyzerState *state, CallExpr *expr, Expr *parent) {
-    if (expr->callee->type != EXPR_IDENTIFIER) {
-        error(state, expr->callee->lexeme.line, "expression %.*s is not a function", expr->callee->lexeme.len, expr->callee->lexeme.start);
-        return INVALID_TYPE; 
-    }
+// static ManoType analyze_indirect_call_exor(AnalyzerState *state, CallExpr *expr, Expr *parent) {
+//     ManoType type;
+//     FunType funtype = type.fun;
 
-    StringSlice name = expr->callee->identifier.id->lexeme;
-    if (expr->callee->identifier.builtin && name.len == 3 && strncmp(name.start, "len", 3) == 0) {
+//     if (expr->arguments.size != funtype.parameter_types.size) {
+//         error(state, expr->callee->lexeme.line, "argument mismatch, function expects %d arguments, provided %d", funtype.parameter_types.size, expr->arguments.size);
+//         return INVALID_TYPE;    
+//     }
+
+//     Vector params = funtype.parameter_types;
+//     for (size_t i = 0; i < params.size; i++) {
+//         Expr *arg = vector_at(&expr->arguments, i);
+        
+//         ManoType req_type = *((ManoType *) vector_at(&params, i));
+//         ManoType arg_type = arg->type == EXPR_CONSTRUCT ? analyze_construct_expr(state, &arg->construct) : analyze_expr(state, arg);
+//         if (arg->type == EXPR_CONSTRUCT) {
+//             arg->type_info = arg_type;
+//         }
+
+//         if (!coerce_types(req_type, arg_type)) {
+//             error(state, expr->callee->lexeme.line, "argument type mismatch, function %.*s expects argument (%.*s) of type %s, provided %s", name.len, name.start, param_sym->sym_name.len, param_sym->sym_name.start, get_type_name(state, req_type), get_type_name(state, arg_type));
+//             return INVALID_TYPE;
+//         }
+//     }
+
+//     return *funtype.return_type;
+// }
+
+static ManoType analyze_call_expr(AnalyzerState *state, CallExpr *expr, Expr *parent) {
+    if (expr->callee->type == EXPR_IDENTIFIER && expr->callee->identifier.builtin && expr->callee->identifier.id->lexeme.len == 3 && strncmp(expr->callee->identifier.id->lexeme.start, "len", 3) == 0) {
         return analyze_len_call_expr(state, expr, parent);
     }
 
-    Symbol *sym = symbol_get_symbol(state->symbols, name, expr->callee->identifier.builtin);
-    expr->callee->identifier.sym = sym;
+    ManoType callee_type = analyze_expr(state, expr->callee);
 
-    if (sym == nullptr) {
-        error(state, expr->callee->lexeme.line, "function %.*s not found in scope", name.len, name.start);
-        return INVALID_TYPE;
-    }
-    if (sym->kind != SYMBOL_FUN) {
-        error(state, expr->callee->lexeme.line, "identifier %.*s is not a function", name.len, name.start);
+    if (callee_type.kind != TYPE_FUN) {
+        error(state, expr->callee->lexeme.line, "lhs %.*s is not a function type", expr->callee->lexeme.len, expr->callee->lexeme.start);
         return INVALID_TYPE;    
     }
 
-    SymbolFun sym_fun = sym->fun;
-    FunDeclStmt *decl = sym->fun.stmt;
+    FunType funtype = callee_type.fun;
 
-    if (expr->arguments.size != decl->parameters.size) {
-        error(state, expr->callee->lexeme.line, "argument mismatch, function %.*s expects %d arguments, provided %d", name.len, name.start, decl->parameters.size, expr->arguments.size);
+    if (expr->arguments.size != funtype.parameter_types.size) {
+        error(state, expr->callee->lexeme.line, "argument mismatch, function expects %d arguments, provided %d", funtype.parameter_types.size, expr->arguments.size);
         return INVALID_TYPE;    
-    }    
-    // check argument types
-    Vector params = sym->fun.params;
+    }
+
+    Vector params = funtype.parameter_types;
     for (size_t i = 0; i < params.size; i++) {
         Expr *arg = vector_at(&expr->arguments, i);
         
-        Symbol *param_sym = *((Symbol **) vector_at(&params, i));
-        ManoType req_type = param_sym->var.type;
+        ManoType req_type = *((ManoType *) vector_at(&params, i));
         ManoType arg_type = arg->type == EXPR_CONSTRUCT ? analyze_construct_expr(state, &arg->construct) : analyze_expr(state, arg);
         if (arg->type == EXPR_CONSTRUCT) {
             arg->type_info = arg_type;
         }
 
         if (!coerce_types(req_type, arg_type)) {
-            error(state, expr->callee->lexeme.line, "argument type mismatch, function %.*s expects argument (%.*s) of type %s, provided %s", name.len, name.start, param_sym->sym_name.len, param_sym->sym_name.start, get_type_name(state, req_type), get_type_name(state, arg_type));
+            error(state, expr->callee->lexeme.line, "argument type mismatch, function expects argument of type %s, provided %s", get_type_name(state, req_type), get_type_name(state, arg_type));
             return INVALID_TYPE;
         }
     }
-
-    if (state->current_fun) {
-        vector_push(&state->current_fun->callees, &sym);
-    } else {
-        vector_push(&state->root_callees, &sym);
+    
+    Symbol *fun_sym = nullptr;
+    if (expr->callee->type == EXPR_IDENTIFIER) {
+        Symbol *sym = symbol_get_symbol(state->symbols, expr->callee->identifier.id->lexeme, expr->callee->identifier.builtin);
+        if (sym->kind == SYMBOL_FUN) {
+            fun_sym = sym;
+        }
     }
 
-    expr->sym = sym;
-    return sym_fun.return_sym == nullptr ? VOID_TYPE : sym_fun.return_sym->var.type;
+    expr->funtype = funtype;
+    expr->sym = fun_sym;
+    return funtype.return_type == nullptr ? VOID_TYPE : *funtype.return_type;
 }
+
+// static ManoType analyze_call_expr(AnalyzerState *state, CallExpr *expr, Expr *parent) {
+//     if (expr->callee->type != EXPR_IDENTIFIER) {
+//         error(state, expr->callee->lexeme.line, "expression %.*s is not a function", expr->callee->lexeme.len, expr->callee->lexeme.start);
+//         return INVALID_TYPE; 
+//     }
+
+//     StringSlice name = expr->callee->identifier.id->lexeme;
+//     if (expr->callee->identifier.builtin && name.len == 3 && strncmp(name.start, "len", 3) == 0) {
+//         return analyze_len_call_expr(state, expr, parent);
+//     }
+
+//     Symbol *sym = symbol_get_symbol(state->symbols, name, expr->callee->identifier.builtin);
+//     expr->callee->identifier.sym = sym;
+
+//     if (sym == nullptr) {
+//         error(state, expr->callee->lexeme.line, "function %.*s not found in scope", name.len, name.start);
+//         return INVALID_TYPE;
+//     }
+
+//     ManoType type;
+
+//     if (sym->kind == SYMBOL_FUN) {
+//         type = sym->fun.type;
+//     } else if (sym->kind == SYMBOL_VAR) {
+//         type = sym->var.type;
+//         if (type.kind != TYPE_FUN) {
+//             error(state, expr->callee->lexeme.line, "identifier %.*s is not a function", name.len, name.start);
+//             return INVALID_TYPE;    
+//         }
+//     } else {
+//         error(state, expr->callee->lexeme.line, "identifier %.*s is not a function", name.len, name.start);
+//         return INVALID_TYPE;    
+//     }
+
+//     SymbolFun sym_fun = sym->fun;
+//     FunDeclStmt *decl = sym->fun.stmt;
+
+//     if (expr->arguments.size != decl->parameters.size) {
+//         error(state, expr->callee->lexeme.line, "argument mismatch, function %.*s expects %d arguments, provided %d", name.len, name.start, decl->parameters.size, expr->arguments.size);
+//         return INVALID_TYPE;    
+//     }    
+//     // check argument types
+//     Vector params = sym->fun.params;
+//     for (size_t i = 0; i < params.size; i++) {
+//         Expr *arg = vector_at(&expr->arguments, i);
+        
+//         Symbol *param_sym = *((Symbol **) vector_at(&params, i));
+//         ManoType req_type = param_sym->var.type;
+//         ManoType arg_type = arg->type == EXPR_CONSTRUCT ? analyze_construct_expr(state, &arg->construct) : analyze_expr(state, arg);
+//         if (arg->type == EXPR_CONSTRUCT) {
+//             arg->type_info = arg_type;
+//         }
+
+//         if (!coerce_types(req_type, arg_type)) {
+//             error(state, expr->callee->lexeme.line, "argument type mismatch, function %.*s expects argument (%.*s) of type %s, provided %s", name.len, name.start, param_sym->sym_name.len, param_sym->sym_name.start, get_type_name(state, req_type), get_type_name(state, arg_type));
+//             return INVALID_TYPE;
+//         }
+//     }
+
+//     if (sym->kind == SYMBOL_FUN) {
+//         if (state->current_fun) {
+//             vector_push(&state->current_fun->callees, &sym);
+//         } else {
+//             vector_push(&state->root_callees, &sym);
+//         }
+//     }
+
+//     expr->sym = sym;
+//     return sym_fun.return_sym == nullptr ? VOID_TYPE : sym_fun.return_sym->var.type;
+// }
 
 static ManoType analyze_index_expr(AnalyzerState *state, IndexExpr *expr) {
     expr->lhs = unwrap_grouping(expr->lhs);
@@ -970,6 +1067,25 @@ static bool match_type(ManoType t1, ManoType t2) {
             return t1.str.struct_sym == t2.str.struct_sym;
         case TYPE_ENUM:
             return t1.enum_type.enum_sym == t2.enum_type.enum_sym;
+        case TYPE_FUN: {
+            FunType f1 = t1.fun;
+            FunType f2 = t2.fun;
+            if (f1.parameter_types.size != f2.parameter_types.size) return false;
+            if ((f1.return_type == nullptr && f2.return_type != nullptr) || (f1.return_type != nullptr && f2.return_type == nullptr)) return false;
+
+            for (size_t i = 0; i < f1.parameter_types.size; i++) {
+                ManoType *p1 = vector_at(&f1.parameter_types, i);
+                ManoType *p2 = vector_at(&f2.parameter_types, i);
+
+                if (!match_type(*p1, *p2)) return false;
+            }
+
+            if (f1.return_type != nullptr) {
+                return match_type(*f1.return_type, *f2.return_type);
+            }
+
+            return true;
+        }
         case TYPE_INVALID:
             return true;
         case TYPE_VOID:
@@ -999,10 +1115,16 @@ static const char *get_type_name(AnalyzerState *state, ManoType type) {
             return buf;
         }
         case TYPE_ARRAY: {
-            const char *inner = get_type_name(state, *type.pointer.type);
-            size_t size = snprintf(NULL, 0, "%s[%zu]", inner, type.array.size) + 1;
+            const char *inner = get_type_name(state, *type.array.type);
+            size_t size = type.array.is_slice
+                         ? snprintf(NULL, 0, "%s[]", inner) + 1 
+                         : snprintf(NULL, 0, "%s[%zu]", inner, type.array.size) + 1;
             char *buf = arena_alloc(&state->arena, size);
-            snprintf(buf, size,  "%s[%zu]", inner, type.array.size);
+            if (type.array.is_slice) {
+                snprintf(buf, size,  "%s[]", inner);
+            } else {
+                snprintf(buf, size,  "%s[%zu]", inner, type.array.size);
+            }
             return buf;  
         }
         case TYPE_STRUCT: {
@@ -1023,6 +1145,39 @@ static const char *get_type_name(AnalyzerState *state, ManoType type) {
             return "<void>";
         case TYPE_INVALID:
             return "<invalid>";
+        case TYPE_FUN: {
+            Vector sb = vector_new(sizeof(char));
+            const char *prefix = "fun(";
+            for (int i = 0; prefix[i]; i++) vector_push(&sb, &prefix[i]);
+
+            for (size_t i = 0; i < type.fun.parameter_types.size; i++) {
+                if (i > 0) {
+                    const char *sep = ", ";
+                    for (int j = 0; sep[j]; j++) vector_push(&sb, &sep[j]);
+                }
+                ManoType *param = vector_at(&type.fun.parameter_types, i);
+                const char *p_name = get_type_name(state, *param);
+                for (int j = 0; p_name[j]; j++) vector_push(&sb, &p_name[j]);
+            }
+
+            char close = ')';
+            vector_push(&sb, &close);
+
+            if (type.fun.return_type != nullptr && type.fun.return_type->kind != TYPE_VOID) {
+                const char *arrow = " -> ";
+                for (int j = 0; arrow[j]; j++) vector_push(&sb, &arrow[j]);
+                const char *r_name = get_type_name(state, *type.fun.return_type);
+                for (int j = 0; r_name[j]; j++) vector_push(&sb, &r_name[j]);
+            }
+
+            char nul = '\0';
+            vector_push(&sb, &nul);
+
+            char *buf = arena_alloc(&state->arena, sb.size);
+            memcpy(buf, sb.buffer, sb.size);
+            vector_free(&sb);
+            return buf;
+        }
     };
     return "<invalid>";
 }

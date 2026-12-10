@@ -105,6 +105,9 @@ bool symbol_define_function(SymbolMap *map, FunDeclStmt *fun, bool is_builtin) {
     sym->fun.return_sym = nullptr;
     sym->fun.callees = vector_new(sizeof(Symbol *));
     
+    Vector param_types = vector_new(sizeof(ManoType));
+    ManoType *return_type = nullptr;
+
     symbol_push_scope(map);
     for (size_t i = 0; i < fun->parameters.size; i++) {
         VarDeclStmt *param = vector_at(&fun->parameters, i);
@@ -113,6 +116,7 @@ bool symbol_define_function(SymbolMap *map, FunDeclStmt *fun, bool is_builtin) {
         Symbol *param_sym = symbol_get_symbol(map, param->identifier->lexeme, false);
         param_sym->var.owner = &sym->fun;
         vector_push(&params, &param_sym);
+        vector_push(&param_types, &param_sym->var.type);
     }
     sym->fun.params = params;
 
@@ -123,8 +127,16 @@ bool symbol_define_function(SymbolMap *map, FunDeclStmt *fun, bool is_builtin) {
         sym->fun.return_sym = symbol_get_symbol(map, output->identifier->lexeme, false);
         fun->output->sym = sym->fun.return_sym;
         sym->fun.return_sym->var.owner = &sym->fun;
+        return_type = arena_alloc_type(&map->arena, sizeof(ManoType), &sym->fun.return_sym->var.type);
     }
     
+    sym->fun.type = (ManoType) {
+        .kind = TYPE_FUN,
+        .fun = {
+            .parameter_types = param_types,
+            .return_type = return_type,
+        }
+    };
     map->fun_count++;
     return true;
 }
@@ -418,10 +430,24 @@ ManoType get_type(SymbolMap *map, int line, TypeAst *type) {
                 }
             };
         }
-        default:
-            error(map, line, "unknown type %.*s", type->lexeme.len, type->lexeme.start);
-            return INVALID_TYPE;
+        case TYPEAST_FUN: {
+            Vector params = vector_new(sizeof(ManoType));
+            for (size_t i = 0; i < type->fun.parameter_types.size; i++) {
+                ManoType param_type = get_type(map, line, (TypeAst *) vector_at(&type->fun.parameter_types, i));
+                vector_push(&params, &param_type);
+            }
+            ManoType return_type = type->fun.return_type ? get_type(map, line, type->fun.return_type) : (ManoType){};
+
+            return (ManoType) {
+                .kind = TYPE_FUN,
+                .fun = {
+                    .parameter_types = params,
+                    .return_type = type->fun.return_type ? arena_alloc_type(&map->arena, sizeof(return_type), &return_type) : nullptr,
+                }
+            }; 
+        }
     }
+    assert(0 && "Unreachable code!");
 }
 
 size_t get_type_size(ManoType type) {
@@ -429,6 +455,7 @@ size_t get_type_size(ManoType type) {
         case TYPE_PRIMITIVE:
         case TYPE_POINTER:
         case TYPE_ENUM:
+        case TYPE_FUN:
             return 1;
         case TYPE_ARRAY:
             return type.array.is_slice ? 2 : type.array.size * get_type_size(*type.array.type);
