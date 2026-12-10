@@ -1967,15 +1967,17 @@ static void set_pending_label(CodegenState *state, const char *label) {
 
 static void emit(CodegenState *state, ManoInst inst) {
     if (state->pending_label != nullptr) {
-        const char *temp = state->pending_label;
-        state->pending_label = nullptr;
-        if (inst.label == nullptr) {
-            inst.label = temp;
-        } else {
+        bool should_flush = inst.label != nullptr || inst.type == INST_ASM;
+        if (should_flush) {
+            const char *temp = state->pending_label;
+            state->pending_label = nullptr;
             emit(state, (ManoInst) {
                 .type = INST_REG_CLE,
                 .label = temp,
-            });
+            });    
+        } else {
+            inst.label = state->pending_label;
+            state->pending_label = nullptr;
         }
     }
     vector_push(&state->instructions, &inst);
