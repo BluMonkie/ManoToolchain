@@ -1,6 +1,8 @@
 // Printing utilities
 fun print_char(c: u16) {
     asm {
+        %loop, SKO
+        BUN %loop
         LDA $c
         OUT
     }
@@ -178,6 +180,144 @@ fun parse_i16(str: u16[]) -> num: i16 {
     } else {
         num = @parse_u16(str) as i16;
     }
+}
+
+// Interrupt based I/O
+enum InterruptKind {
+    IN,
+    OUT,
+    IN_OUT,
+    DISABLED,
+}
+
+struct _InterruptStateType {
+    input_en: bool,
+    output_en: bool,
+    input_handler: fun(u16),
+    output_handler: fun() -> u16,
+}
+
+var _interrupt_state = @_InterruptStateType {
+    input_en = false,
+    output_en = false,
+};
+
+fun _interrupt_service_routine() {
+    var AC: u16;
+    var E: u16;
+    asm {
+        STA $AC
+        CLA
+        CIL
+        STA $E
+    }
+
+    // Use it as a sentinel value, if unchanged its an output signal
+    var is_out = true;
+    var ch: u16 = -1 as u16;
+    asm {
+        SKI / Is it an input signal?
+        BUN %end
+        CLA
+        STA $is_out
+        INP
+        STA $ch
+        %end, CLE
+    }
+
+    
+    if (!is_out) {
+        if (@_interrupt_state.input_en) {
+            @_interrupt_state.input_handler(ch);
+        }
+    } else {
+        if (@_interrupt_state.output_en) {
+            ch = @_interrupt_state.output_handler();
+
+            asm {
+                LDA $ch
+                OUT
+            }
+        } else {
+            asm {
+                CLA
+                OUT
+            }
+        }
+    }
+
+    var enabled = -(!@_interrupt_state.input_en && !@_interrupt_state.output_en);
+
+    var PC: u16;
+
+    asm {
+        LDA %zero I
+        STA $PC
+        LDA $E
+        CIR
+        LDA $AC
+        ISZ $enabled
+        ION
+        BUN $PC I
+        %zero, DEC 0
+    }
+}
+
+fun set_interrupt(int: @InterruptKind) {
+    // if isr is not registered, register it
+    static var registered = false;
+    static var isr = @_interrupt_service_routine;
+    static var one = 1u;
+    static var bun_op = 16384u;
+    if (!registered) {
+        asm {
+            LDA $isr
+            ADD $bun_op
+            STA $one I
+        }
+        registered = true;
+    }
+
+    if (@_interrupt_state.input_handler as u16 == 0u) {
+        fun nop(ch: u16) {}
+        @_interrupt_state.input_handler = nop;
+    }
+    if (@_interrupt_state.output_handler as u16 == 0u) {
+        fun nop() -> ch: u16 { ch = '\0'; }
+        @_interrupt_state.output_handler = nop;
+    }
+    
+    if (int == @InterruptKind.IN) {
+        @_interrupt_state.input_en = true;
+        @_interrupt_state.output_en = false;
+    } else if (int == @InterruptKind.OUT) {
+        @_interrupt_state.input_en = false;
+        @_interrupt_state.output_en = true;
+    } else if (int == @InterruptKind.IN_OUT) {
+        @_interrupt_state.output_en = true;
+        @_interrupt_state.input_en = true;
+    } else {
+        @_interrupt_state.output_en = false;
+        @_interrupt_state.input_en = false;
+
+        asm {
+            IOF
+        }
+
+        return;
+    }
+
+    asm {
+        ION
+    }
+}
+
+fun register_input_handler(handler: fun(u16)) {
+    @_interrupt_state.input_handler = handler;
+}
+
+fun register_output_handler(handler: fun() -> u16) {
+    @_interrupt_state.output_handler = handler;
 }
 
 // Slice/Memory utilities
