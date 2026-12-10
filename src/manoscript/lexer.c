@@ -58,6 +58,7 @@ static const Keyword KEYWORDS[] = {
     {"break", TOKEN_BREAK},
     {"continue", TOKEN_CONTINUE},
     {"return", TOKEN_RETURN},
+    {"static", TOKEN_STATIC},
 };
 
 LexerState lexer_new(const char *src) {

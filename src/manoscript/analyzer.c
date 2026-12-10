@@ -217,7 +217,9 @@ static void analyze_var_decl(AnalyzerState *state, VarDeclStmt *stmt) {
 
     if (stmt->type == nullptr) {
         // If inference is required
+        state->in_static_context = stmt->is_static;
         ManoType expr_type = stmt->initializer->type == EXPR_CONSTRUCT ? analyze_construct_expr(state, &stmt->initializer->construct) :analyze_expr(state, stmt->initializer);
+        state->in_static_context = false;
         
         if (stmt->initializer->type == EXPR_CONSTRUCT) {
             stmt->initializer->type_info = expr_type;
@@ -244,7 +246,9 @@ static void analyze_var_decl(AnalyzerState *state, VarDeclStmt *stmt) {
         }
         
         if (stmt->initializer != nullptr) {
+            state->in_static_context = stmt->is_static;
             ManoType expr_type = stmt->initializer->type == EXPR_CONSTRUCT ? analyze_construct_expr(state, &stmt->initializer->construct) :analyze_expr(state, stmt->initializer);
+            state->in_static_context = false;
             if (stmt->initializer->type == EXPR_CONSTRUCT) {
                 stmt->initializer->type_info = expr_type;
             }
@@ -592,6 +596,11 @@ static ManoType analyze_identifier_expr(AnalyzerState *state, IdentifierExpr *ex
         return INVALID_TYPE;
     }
     if (sym->kind == SYMBOL_VAR) {
+        if (state->in_static_context && !sym->var.is_top_level && !sym->var.stmt->is_static) {
+            error(state, expr->id->lexeme.line, "static variable initializer cannot reference local variable or parameter '%.*s'", name.len, name.start);
+            return INVALID_TYPE;
+        }
+        
         expr->sym = sym;
         return sym->var.type;
     } else if (sym->kind == SYMBOL_ENUM) {

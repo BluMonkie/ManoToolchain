@@ -11,7 +11,7 @@
 #include "common/vector.h"
 
 static Stmt parse_decl(ParserState *state);
-static Stmt parse_vardecl(ParserState *state);
+static Stmt parse_vardecl(ParserState *state, bool is_static);
 static Stmt parse_fundecl(ParserState *state);
 static Stmt parse_structdecl(ParserState *state);
 static Stmt parse_enumdecl(ParserState *state);
@@ -99,8 +99,13 @@ Program parse_program_builtin(ParserState *state, const char *src, Vector tokens
 }
 
 static Stmt parse_decl(ParserState *state) {
+    bool is_static = match(state, TOKEN_STATIC);
+    if (is_static && !check(state, TOKEN_VAR)) {
+        error(state, previous(state)->lexeme.line, "illegal modifier: 'static' is only allowed before 'var' declarations");
+    }
+
     if (match(state, TOKEN_VAR)) {
-        return parse_vardecl(state);
+        return parse_vardecl(state, is_static);
     } else if (match(state, TOKEN_FUN)) {
         return parse_fundecl(state);
     } else if (match(state, TOKEN_STRUCT)) {
@@ -112,7 +117,7 @@ static Stmt parse_decl(ParserState *state) {
     }
 }
 
-static Stmt parse_vardecl(ParserState *state) {
+static Stmt parse_vardecl(ParserState *state, bool is_static) {
     Token *var_tok = previous(state);
 
     Token *id = consume(state, TOKEN_IDENTIFIER);
@@ -141,6 +146,7 @@ static Stmt parse_vardecl(ParserState *state) {
             .identifier = id,
             .type = type,
             .initializer = init,
+            .is_static = is_static,
         }
     };
     return stmt;

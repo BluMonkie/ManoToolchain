@@ -199,6 +199,7 @@ typedef struct {
     TypeAst *type;
     Expr *initializer;
     Symbol *sym;
+    bool is_static;
 } VarDeclStmt;
 
 struct StructField {

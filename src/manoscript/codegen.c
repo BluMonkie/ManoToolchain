@@ -58,6 +58,7 @@ static void emit_cast_expr(CodegenState *state, CastExpr *expr);
 static void emit_arr_to_slice(CodegenState *state, const char *src, uint16_t size, const char *dest);
 
 static void emit_data_section(CodegenState *state);
+static void emit_static_initializers(CodegenState *state);
 static void emit_var_data_section(CodegenState *state);
 static void emit_const_data_section(CodegenState *state);
 static void emit_temp_data_section(CodegenState *state);
@@ -102,6 +103,8 @@ void emit_instructions(CodegenState *state) {
         .argument = "2"
     });
 
+    emit_static_initializers(state);
+
     for (size_t i = 0; i < state->program->statements.size; i++) {
         Stmt *stmt = vector_at(&state->program->statements, i);
         if (stmt->type == STMT_PSEUDO_EN_BUILTIN) {
@@ -129,6 +132,7 @@ void emit_instructions(CodegenState *state) {
 static void emit_stmt_inst(CodegenState *state, Stmt *stmt) {
     switch (stmt->type) {
         case STMT_VARDECL:
+            if (stmt->var_decl.is_static) return;
             emit_var_decl_inst(state, &stmt->var_decl);
             break;
         case STMT_FUNDECL:
@@ -174,7 +178,7 @@ static void emit_var_decl_inst(CodegenState *state, VarDeclStmt *stmt) {
         int type_size = get_type_size(sym->var.type);
 
         // For top levels variables with constant scalar values we can just put the value in the variable storage itself.
-        if (type_size == 1 && stmt->initializer->type == EXPR_LITERAL && sym->var.is_top_level) {
+        if (type_size == 1 && stmt->initializer->type == EXPR_LITERAL && (sym->var.is_top_level || sym->var.stmt->is_static)) {
             LiteralExpr *lit = &stmt->initializer->literal;
             if (lit->type == LIT_SIGNED_NUMBER || lit->type == LIT_UNSIGNED_NUMBER) {
                 sym->var.value = lit->num;
@@ -186,7 +190,6 @@ static void emit_var_decl_inst(CodegenState *state, VarDeclStmt *stmt) {
         }
 
         const char *dest_addr = type_size == 1 ? nullptr : symbol_get_map_address(state->symbols, sym->mangled);
-
         emit_expr_into(state, stmt->initializer, &sym->var.type, sym->mangled, dest_addr);
     }
 }
@@ -439,10 +442,10 @@ static void emit_expr_into(CodegenState *state, Expr *expr, ManoType *target_typ
     }
     
     // memcpy
-    
     if (expr->type == EXPR_CALL || expr->type == EXPR_ASSIGNMENT) {
         emit_expr_inst(state, expr);
     }
+
     const char *r_address;
     bool r_is_temporary = get_address_of_expr(state, expr, &r_address);
     emit_memcpy_from_address(state, r_address, dest_addr, type_size);
@@ -1612,12 +1615,25 @@ static void emit_construct_expr_into(CodegenState *state, ConstructExpr *expr, c
     }
 }
 
+static void emit_static_initializers(CodegenState *state) {
+    for (size_t i = 0; i < state->symbols->symbol_map.size; i++) {
+        Symbol *sym = *((Symbol **) vector_at(&state->symbols->symbol_map, i));
+        if (sym->kind != SYMBOL_VAR) continue;
+        if (sym->var.owner != nullptr && !sym->var.owner->is_called) continue;
+
+        if (sym->var.stmt->is_static) {
+            emit_var_decl_inst(state, sym->var.stmt);
+        }
+    }
+}
+
 static void emit_data_section(CodegenState *state) {
     emit_var_data_section(state);
     emit_const_data_section(state);
     emit_temp_data_section(state);
     emit_address_data_section(state);
 }
+
 
 static void emit_var(CodegenState *state, Symbol *sym) {
         SymbolVar *var = &sym->var;
