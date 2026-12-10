@@ -364,3 +364,233 @@ fun assert(cond: bool, msg: u16[]) {
         @panic(msg);
     }
 }
+
+// Terminal utilities
+enum Color {
+    // Standard 16 ANSI colors (0-15)
+    BLACK = 0,
+    RED,
+    GREEN,
+    YELLOW,
+    BLUE,
+    MAGENTA,
+    CYAN,
+    WHITE,
+    BRIGHT_BLACK,
+    BRIGHT_RED,
+    BRIGHT_GREEN,
+    BRIGHT_YELLOW,
+    BRIGHT_BLUE,
+    BRIGHT_MAGENTA,
+    BRIGHT_CYAN,
+    BRIGHT_WHITE,
+
+    // CSS named colors mapped to Xterm 256-color IDs (16-255)
+    ALICE_BLUE = 231,
+    ANTIQUE_WHITE = 224,
+    AQUA = 51,
+    AQUAMARINE = 122,
+    AZURE = 231,
+    BEIGE = 230,
+    BISQUE = 224,
+    PURE_BLACK = 16,
+    BLANCHED_ALMOND = 224,
+    PURE_BLUE = 21,
+    BLUE_VIOLET = 92,
+    BROWN = 124,
+    BURLY_WOOD = 180,
+    CADET_BLUE = 73,
+    CHARTREUSE = 118,
+    CHOCOLATE = 166,
+    CORAL = 209,
+    CORNFLOWER_BLUE = 69,
+    CORNSILK = 230,
+    CRIMSON = 161,
+    PURE_CYAN = 51,
+    DARK_BLUE = 18,
+    DARK_CYAN = 30,
+    DARK_GOLDENROD = 136,
+    DARK_GRAY = 248,
+    DARK_GREEN = 22,
+    DARK_KHAKI = 143,
+    DARK_MAGENTA = 90,
+    DARK_OLIVE_GREEN = 239,
+    DARK_ORANGE = 208,
+    DARK_ORCHID = 98,
+    DARK_RED = 88,
+    DARK_SALMON = 174,
+    DARK_SEA_GREEN = 108,
+    DARK_SLATE_BLUE = 60,
+    DARK_SLATE_GRAY = 238,
+    DARK_TURQUOISE = 44,
+    DARK_VIOLET = 92,
+    DEEP_PINK = 198,
+    DEEP_SKY_BLUE = 39,
+    DIM_GRAY = 242,
+    DODGER_BLUE = 33,
+    FIRE_BRICK = 124,
+    FLORAL_WHITE = 231,
+    FOREST_GREEN = 28,
+    FUCHSIA = 201,
+    GAINSBORO = 253,
+    GHOST_WHITE = 231,
+    GOLD = 220,
+    GOLDENROD = 178,
+    GRAY = 244,
+    PURE_GREEN = 28,
+    GREEN_YELLOW = 154,
+    HONEY_DEW = 255,
+    HOT_PINK = 205,
+    INDIAN_RED = 167,
+    INDIGO = 54,
+    IVORY = 231,
+    KHAKI = 222,
+    LAVENDER = 255,
+    LAVENDER_BLUSH = 231,
+    LAWN_GREEN = 118,
+    LEMON_CHIFFON = 230,
+    LIGHT_BLUE = 152,
+    LIGHT_CORAL = 210,
+    LIGHT_CYAN = 195,
+    LIGHT_GOLDENROD_YELLOW = 230,
+    LIGHT_GRAY = 252,
+    LIGHT_GREEN = 120,
+    LIGHT_PINK = 217,
+    LIGHT_SALMON = 216,
+    LIGHT_SEA_GREEN = 37,
+    LIGHT_SKY_BLUE = 117,
+    LIGHT_SLATE_GRAY = 102,
+    LIGHT_STEEL_BLUE = 152,
+    LIGHT_YELLOW = 230,
+    LIME = 46,
+    LIME_GREEN = 77,
+    LINEN = 255,
+    PURE_MAGENTA = 201,
+    MAROON = 88,
+    MEDIUM_AQUAMARINE = 79,
+    MEDIUM_BLUE = 20,
+    MEDIUM_ORCHID = 134,
+    MEDIUM_PURPLE = 98,
+    MEDIUM_SEA_GREEN = 71,
+    MEDIUM_SLATE_BLUE = 99,
+    MEDIUM_SPRING_GREEN = 48,
+    MEDIUM_TURQUOISE = 80,
+    MEDIUM_VIOLET_RED = 162,
+    MIDNIGHT_BLUE = 17,
+    MINT_CREAM = 231,
+    MISTY_ROSE = 224,
+    MOCCASIN = 223,
+    NAVAJO_WHITE = 223,
+    NAVY = 18,
+    OLD_LACE = 230,
+    OLIVE = 100,
+    OLIVE_DRAB = 64,
+    ORANGE = 214,
+    ORANGE_RED = 202,
+    ORCHID = 170,
+    PALE_GOLDENROD = 223,
+    PALE_GREEN = 120,
+    PALE_TURQUOISE = 159,
+    PALE_VIOLET_RED = 168,
+    PAPAYA_WHIP = 230,
+    PEACH_PUFF = 223,
+    PERU = 173,
+    PINK = 218,
+    PLUM = 182,
+    POWDER_BLUE = 152,
+    PURPLE = 90,
+    REBECCA_PURPLE = 60,
+    PURE_RED = 196,
+    ROSY_BROWN = 138,
+    ROYAL_BLUE = 62,
+    SADDLE_BROWN = 94,
+    SALMON = 209,
+    SANDY_BROWN = 215,
+    SEA_GREEN = 29,
+    SEA_SHELL = 255,
+    SIENNA = 130,
+    SILVER = 250,
+    SKY_BLUE = 116,
+    SLATE_BLUE = 62,
+    SLATE_GRAY = 66,
+    SNOW = 231,
+    SPRING_GREEN = 48,
+    STEEL_BLUE = 67,
+    TAN = 180,
+    TEAL = 30,
+    THISTLE = 182,
+    TOMATO = 203,
+    TURQUOISE = 80,
+    VIOLET = 213,
+    WHEAT = 223,
+    PURE_WHITE = 231,
+    WHITE_SMOKE = 255,
+    PURE_YELLOW = 226,
+    YELLOW_GREEN = 113,
+}
+
+enum Style {
+    RESET = 0,
+    BOLD = 1,
+    DIM = 2,
+    ITALIC = 3,
+    UNDERLINE = 4,
+    BLINK = 5,
+    REVERSE = 7,
+    HIDDEN = 8,
+    STRIKETHROUGH = 9,
+}
+
+fun set_font_color(c: @Color) {
+    @print_str("\e[38;5;");
+    @print_i16(c as i16);
+    @print_char('m');
+}
+
+fun set_bg_color(c: @Color) {
+    @print_str("\e[48;5;");
+    @print_i16(c as i16);
+    @print_char('m');
+}
+
+fun set_style(s: @Style) {
+    @print_str("\e[");
+    @print_i16(s as i16);
+    @print_char('m');
+}
+
+fun reset_style() {
+    @print_str("\e[0m");
+}
+
+fun clear_screen() {
+    @print_str("\e[2J\e[H");
+}
+
+fun clear_line() {
+    @print_str("\e[2K\r");
+}
+
+fun hide_cursor() {
+    @print_str("\e[?25l");
+}
+
+fun show_cursor() {
+    @print_str("\e[?25h");
+}
+
+fun save_cursor() {
+    @print_str("\e[s");
+}
+
+fun restore_cursor() {
+    @print_str("\e[u");
+}
+
+fun enter_alt_screen() {
+    @print_str("\e[?1049h");
+}
+
+fun exit_alt_screen() {
+    @print_str("\e[?1049l");
+}
