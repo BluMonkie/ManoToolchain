@@ -342,6 +342,30 @@ static void emit_return_inst(CodegenState *state) {
 }
 
 static void emit_asm_inst(CodegenState *state, AsmStmt *stmt) {
+    char *label = nullptr;
+    size_t len = strlen(stmt->substituted);
+    // Check if the first line has a label
+    for (size_t i = 0; i < len; i++) {
+        char c = stmt->substituted[i];
+        if (c == '\n') break;
+        if (c == ',') {
+            label = arena_alloc(&state->arena, i + 1);
+            memcpy(label, stmt->substituted, i);
+            label[i] = 0;
+            break;
+        }
+    }
+
+    if (label != nullptr && state->pending_label != nullptr) {
+        const char *temp = state->pending_label;
+        state->pending_label = nullptr;
+        emit(state, (ManoInst) {
+            .type = INST_MEM_BUN,
+            .argument = label,
+            .label = temp,
+        });
+    }
+
     emit(state, (ManoInst) {
         .type = INST_ASM,
         .argument = stmt->substituted,
@@ -1960,19 +1984,22 @@ static const char *pop_temporary(CodegenState *state) {
 
 static void set_pending_label(CodegenState *state, const char *label) {
     if (state->pending_label != nullptr) {
-        emit(state, (ManoInst) { .type = INST_REG_CLE }); // Flushes previous pending_label onto CLE
+        emit(state, (ManoInst) {
+            .type = INST_MEM_BUN ,
+            .argument = label,
+        }); // Flushes previous pending_label
     }
     state->pending_label = label;
 }
 
 static void emit(CodegenState *state, ManoInst inst) {
     if (state->pending_label != nullptr) {
-        bool should_flush = inst.label != nullptr || inst.type == INST_ASM;
-        if (should_flush) {
+        if (inst.label != nullptr) {
             const char *temp = state->pending_label;
             state->pending_label = nullptr;
             emit(state, (ManoInst) {
-                .type = INST_REG_CLE,
+                .type = INST_MEM_BUN,
+                .argument = inst.label,
                 .label = temp,
             });    
         } else {

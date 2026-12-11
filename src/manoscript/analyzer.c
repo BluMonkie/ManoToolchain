@@ -333,6 +333,8 @@ static void analyze_asm(AnalyzerState *state, AsmStmt *stmt) {
 
     const char *c = asm.start;
     int line = stmt->asm->lexeme.line;
+
+    // skip leading whitespace
     while (c < end && (*c == ' ' || *c == '\t' || *c == '\r' || *c == '\n')){
         if (*c == '\n') {
             line++;
@@ -398,6 +400,8 @@ static void analyze_asm(AnalyzerState *state, AsmStmt *stmt) {
             for (int i = 0; i < 3; i++) {
                 vector_push(&sb, &mangled[i]);
             }            
+        } else if (*c == '\r') {
+            c++;
         } else if (*c == '\n') {
             vector_push(&sb, c);
             c++;
