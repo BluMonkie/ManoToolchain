@@ -3,13 +3,13 @@ CC := gcc
 CFLAGS := -Wall -Wextra -std=c23 -MMD -MP
 CPPFLAGS := -Isrc
 
-ASSEMBLER_CPPFLAGS := $(CPPFLAGS) -Isrc/assembler
-EMULATOR_CPPFLAGS := $(CPPFLAGS) -Isrc/emulator
+ASSEMBLER_CPPFLAGS := $(CPPFLAGS) -Isrc/manoasm
+EMULATOR_CPPFLAGS := $(CPPFLAGS) -Isrc/manoemu
 MANOSCRIPT_CPPFLAGS := $(CPPFLAGS) -Isrc/manoscript
 
 COMMON_SRC := $(wildcard src/common/*.c)
-ASSEMBLER_SRC := $(wildcard src/assembler/*.c)
-EMULATOR_SRC := $(wildcard src/emulator/*.c)
+ASSEMBLER_SRC := $(wildcard src/manoasm/*.c)
+EMULATOR_SRC := $(wildcard src/manoemu/*.c)
 MANOSCRIPT_SRC := $(wildcard src/manoscript/*.c)
 
 COMMON_OBJ := $(COMMON_SRC:src/%.c=build/%.o)
@@ -54,11 +54,11 @@ build/common/%.o: src/common/%.c
 	@mkdir -p $(@D)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
 
-build/assembler/%.o: src/assembler/%.c
+build/manoasm/%.o: src/manoasm/%.c
 	@mkdir -p $(@D)
 	$(CC) $(ASSEMBLER_CPPFLAGS) $(CFLAGS) -c $< -o $@
 
-build/emulator/%.o: src/emulator/%.c
+build/manoemu/%.o: src/manoemu/%.c
 	@mkdir -p $(@D)
 	$(CC) $(EMULATOR_CPPFLAGS) $(CFLAGS) -c $< -o $@
 

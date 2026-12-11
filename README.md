@@ -44,8 +44,8 @@ mano/
 │   └── Registers.md
 ├── src/
 │   ├── common/             # Shared utilities (file I/O, dynamic array)
-│   ├── assembler/          # Assembler source
-│   └── emulator/           # Emulator source (WIP)
+│   ├── manoasm/            # Assembler source
+│   └── manoemu/            # Emulator source (WIP)
 ├── tests/
 │   └── assembler/          # Sample .masm programs
 └── bin/                    # Compiled binaries (generated)
