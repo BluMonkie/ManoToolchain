@@ -170,6 +170,7 @@ char get_input_char() {
 }
 
 void put_output_char(char c) {
+    if (c == '\0') return;
     putchar((unsigned char) c);
 }
 

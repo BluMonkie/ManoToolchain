@@ -78,6 +78,10 @@ void io_cleanup(void) {
     restore_terminal();
 }
 
+void io_flush(void) {
+    fflush(stdout);
+}
+
 bool is_input_available(void) {
     if (input_eof) {
         return false;
@@ -131,6 +135,7 @@ char get_input_char(void) {
 }
 
 void put_output_char(char c) {
+    if (c == '\0') return;
     putchar((unsigned char)c);
 }
 

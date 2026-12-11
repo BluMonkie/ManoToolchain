@@ -39,6 +39,7 @@ void execute_instructions(System *sys) {
                 inst_count = 0;
             }
         }
+        check_io(sys);
         return;
     }
 
@@ -64,6 +65,7 @@ void execute_instructions(System *sys) {
 
         wait_until_us(next);
     }
+    check_io(sys);
 }
 
 static void check_io(System *sys) {
@@ -71,11 +73,21 @@ static void check_io(System *sys) {
         sys->cpu.INPR = get_input_char();
         sys->cpu.FGI = true;
     }
-    fflush(stdout);
+    if (sys->cpu.IEN || sys->cpu.in_interrupt) {
+        if (!sys->cpu.FGO) {
+            put_output_char((char) sys->cpu.OUTR);
+            sys->cpu.FGO = true;
+        }
+    }
+    io_flush();
 }
 
 static void run_cycle(System *sys) {
-    if (!sys->cpu.FGO) {
+    if (sys->cpu.in_interrupt && sys->cpu.PC == sys->cpu.isr_return_address) {
+        sys->cpu.in_interrupt = false;
+    }
+    
+    if (!sys->cpu.FGO && !sys->cpu.IEN && !sys->cpu.in_interrupt) {
         put_output_char((char) sys->cpu.OUTR);
         sys->cpu.FGO = true;
     }
@@ -83,6 +95,9 @@ static void run_cycle(System *sys) {
     if (sys->cpu.IEN && (sys->cpu.FGI || sys->cpu.FGO)) {
         handle_interrupt(sys);
     }
+
+    bool promote_ien = sys->cpu.IEN_pending;
+    sys->cpu.IEN_pending = false;
 
     Word inst_word = sys->mem.data[sys->cpu.PC];
     
@@ -94,12 +109,19 @@ static void run_cycle(System *sys) {
     sys->cpu.PC = address_inc(sys->cpu.PC);
 
     execute_instruction(sys, inst);
+
+    if (promote_ien) {
+        sys->cpu.IEN = true;
+        sys->cpu.in_interrupt = false;
+    }
 }
 
 static void handle_interrupt(System *sys) {
+    sys->cpu.isr_return_address = sys->cpu.PC;
     sys->mem.data[INTERRUPT_ADDRESS] = sys->cpu.PC;
     sys->cpu.PC = ISR_ADDRESS;
     sys->cpu.IEN = false;
+    sys->cpu.in_interrupt = true;
 }
 
 static void execute_instruction(System *sys, Instruction inst) {
@@ -226,7 +248,9 @@ static void execute_io_instruction(System *sys, Instruction inst) {
         case INST_INP:
             sys->cpu.AC = (sys->cpu.AC & 0xFF00u) | sys->cpu.INPR;
             sys->cpu.FGI = false;
-            check_io(sys);
+            if (!sys->cpu.IEN) {
+                check_io(sys);
+            }
             break;
         case INST_OUT:
             sys->cpu.OUTR = sys->cpu.AC;
@@ -243,10 +267,12 @@ static void execute_io_instruction(System *sys, Instruction inst) {
             }
             break;
         case INST_ION:
-            sys->cpu.IEN = true;
+            sys->cpu.IEN_pending = true;
             break;
         case INST_IOF:
             sys->cpu.IEN = false;
+            sys->cpu.IEN_pending = false;
+            sys->cpu.in_interrupt = false;
             break;
         default:
             break;

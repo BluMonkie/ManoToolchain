@@ -65,6 +65,9 @@ typedef struct {
     bool FGI;
     bool FGO;
     bool IEN;
+    bool IEN_pending;
+    bool in_interrupt;
+    uint16_t isr_return_address;
     bool E;
 } CPU;
 
