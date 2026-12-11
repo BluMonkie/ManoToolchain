@@ -4,7 +4,7 @@
 #include <signal.h>
 #include <windows.h>
 
-#include "io.h"
+#include "io_utils.h"
 
 static HANDLE hStdin;
 static HANDLE hStdout;

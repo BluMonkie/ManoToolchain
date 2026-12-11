@@ -9,7 +9,7 @@
 #include <unistd.h>
 #include <signal.h>
 
-#include "io.h"
+#include "io_utils.h"
 
 static struct termios original_termios;
 static bool terminal_initialized = false;

@@ -1,0 +1,58 @@
+#pragma once
+
+#include <stdint.h>
+
+typedef enum {
+    CMD_IMMEDIATE,
+    CMD_BYTE,
+    CMD_WORD,
+    CMD_BURST,
+    CMD_RESET,
+} CmdType;
+
+typedef enum {
+    BUS_IDLE,
+    BUS_READ_LEN,
+    BUS_PAYLOAD,
+} BusState;
+
+typedef struct Peripheral Peripheral;
+typedef struct IoCtrl IoCtrl;
+
+typedef void (*CmdHandler)(Peripheral *self, CmdType type, uint8_t cmd, uint16_t len, uint8_t *buf);
+
+struct Peripheral {
+    bool enabled;
+    uint8_t dev_id;
+    void *ctx;
+    IoCtrl *io;
+    CmdHandler handler;
+};
+
+struct IoCtrl {
+    struct System *sys;
+    Peripheral *peripherals[15];
+
+    BusState bus_state;
+    CmdType cur_type;
+    uint8_t cur_dev;
+    uint8_t cur_cmd;
+    uint16_t total_len;
+    uint16_t buf_idx;
+    uint8_t bus_buf[256];
+
+    uint8_t in_buf[256];
+    uint8_t in_head;
+    uint8_t in_tail;
+};
+
+IoCtrl io_new(struct System *sys);
+void process_out(IoCtrl *io, uint8_t c);
+bool is_in_avbl(IoCtrl *io);
+uint8_t process_in(IoCtrl *io);
+void io_ctrl_flush();
+bool send_data(IoCtrl *io, uint8_t data);
+
+bool register_peripheral(IoCtrl *io, uint8_t dev_id, Peripheral *peripheral);
+void remove_peripheral(IoCtrl *io, int dev_id);
+Peripheral *get_peripheral(IoCtrl *io, int dev_id);

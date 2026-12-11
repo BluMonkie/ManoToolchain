@@ -4,8 +4,9 @@
 
 #include "executor.h"
 #include "decoder.h"
-#include "common/io.h"
+#include "io_ctrl.h"
 #include "defs.h"
+#include "common/io_utils.h"
 
 const uint64_t TICKS_PER_SECOND = 100ULL;
 const uint64_t US_PER_TICK = 1000000ULL / TICKS_PER_SECOND;
@@ -69,17 +70,17 @@ void execute_instructions(System *sys) {
 }
 
 static void check_io(System *sys) {
-    if (!sys->cpu.FGI && is_input_available()) {
-        sys->cpu.INPR = get_input_char();
+    if (!sys->cpu.FGI && is_in_avbl(&sys->io)) {
+        sys->cpu.INPR = process_in(&sys->io);
         sys->cpu.FGI = true;
     }
     if (sys->cpu.IEN || sys->cpu.in_interrupt) {
         if (!sys->cpu.FGO) {
-            put_output_char((char) sys->cpu.OUTR);
+            process_out(&sys->io, (char) sys->cpu.OUTR);
             sys->cpu.FGO = true;
         }
     }
-    io_flush();
+    io_ctrl_flush();
 }
 
 static void run_cycle(System *sys) {
@@ -88,7 +89,7 @@ static void run_cycle(System *sys) {
     }
     
     if (!sys->cpu.FGO && !sys->cpu.IEN && !sys->cpu.in_interrupt) {
-        put_output_char((char) sys->cpu.OUTR);
+        process_out(&sys->io, (char) sys->cpu.OUTR);
         sys->cpu.FGO = true;
     }
 

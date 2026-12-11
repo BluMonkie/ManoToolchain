@@ -1,6 +1,8 @@
 #pragma once
+
 #include <stdint.h>
 #include <stdbool.h>
+#include "io_ctrl.h"
 
 #define MANO_MEMORY_SIZE 4096
 #define INVALID_ADDRESS 0xFFFF
@@ -75,10 +77,11 @@ typedef struct {
     Word data[MANO_MEMORY_SIZE];
 } Memory;
 
-typedef struct {
+typedef struct System {
     CPU cpu;
     Memory mem;
     bool halted;
+    IoCtrl io;
 
     uint64_t freq;
 } System;

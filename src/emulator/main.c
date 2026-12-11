@@ -3,9 +3,9 @@
 #include <string.h>
 
 #include "common/file.h"
-#include "common/io.h"
+#include "common/io_utils.h"
 #include "executor.h"
-#include "decoder.h"
+#include "io_ctrl.h"
 #include "cli.h"
 
 void print_help() {
@@ -45,6 +45,7 @@ int main(int argc, char **argv) {
     System system = {
         .freq = options.freq,
     };
+    system.io = io_new(&system);
 
     uint16_t *prog;
     size_t prog_len;
@@ -57,5 +58,4 @@ int main(int argc, char **argv) {
     memcpy(system.mem.data, prog, prog_len * sizeof(Word));
     free(prog);
     execute_instructions(&system);
-
 }
