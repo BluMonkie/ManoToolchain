@@ -213,24 +213,30 @@ fun _interrupt_service_routine() {
     }
 
     // Use it as a sentinel value, if unchanged its an output signal
-    var is_out = true;
+    var is_not_in = true;
+    var is_not_out = true;
     var ch: u16 = -1 as u16;
     asm {
         SKI / Is it an input signal?
-        BUN %end
+        BUN %out
         CLA
-        STA $is_out
+        STA $is_not_in
         INP
         STA $ch
+        %out, SKO
+        BUN %end
+        CLA
+        STA $is_not_out
         %end, CLE
     }
 
     
-    if (!is_out) {
+    if (!is_not_in) {
         if (@_interrupt_state.input_en) {
             @_interrupt_state.input_handler(ch);
         }
-    } else {
+    } 
+    if (!is_not_out) {
         if (@_interrupt_state.output_en) {
             ch = @_interrupt_state.output_handler();
 
@@ -272,6 +278,7 @@ fun set_interrupt(int: @InterruptKind) {
     if (!registered) {
         asm {
             LDA $isr
+            INC
             ADD $bun_op
             STA $one I
         }
