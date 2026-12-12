@@ -271,7 +271,7 @@ static void emit_while_inst(CodegenState *state, WhileStmt *stmt) {
 
 static void emit_repeat_inst(CodegenState *state, RepeatStmt *stmt) {
     const char *counter = get_next_temporary(state);
-    const char *cont_l = get_next_label_immediate(state);
+    const char *cont_l = get_next_label(state);
     const char *loop_l = get_next_label(state);
     const char *endl_l = get_next_label(state);
 
