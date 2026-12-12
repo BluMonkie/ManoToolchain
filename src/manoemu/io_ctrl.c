@@ -1,11 +1,12 @@
 #include "io_ctrl.h"
 #include "common/io_utils.h"
+#include <assert.h>
 #include <stdint.h>
-#include <stdio.h>
 
 static void process_cmd(IoCtrl *io);
 static void process_out_reset(IoCtrl *io);
 static void process_out_idle(IoCtrl *io, uint8_t c);
+static void process_out_payload_utf8(IoCtrl *io, uint8_t c);
 static void process_out_payload(IoCtrl *io, uint8_t c);
 static void process_out_read_len(IoCtrl *io, uint8_t c);
 
@@ -16,15 +17,10 @@ IoCtrl io_new(struct System *sys) {
 }
 
 void process_out(IoCtrl *io, uint8_t c) {
-    
-    if (io->bus_state == BUS_IDLE && ((c & (1u << 7)) == 0)) {
-        // Normal terminal byte
-        put_output_char(c);
-        return;
-    }
-    
     if (io->bus_state == BUS_IDLE) {
         process_out_idle(io, c);
+    } else if (io->bus_state == BUS_UTF8_PAYLOAD) {
+        process_out_payload_utf8(io, c);
     } else if (io->bus_state == BUS_PAYLOAD) {
         process_out_payload(io, c);
     } else if (io->bus_state == BUS_READ_LEN) {
@@ -62,18 +58,21 @@ bool send_data(IoCtrl *io, uint8_t data) {
 }
 
 bool register_peripheral(IoCtrl *io, uint8_t dev_id, Peripheral *peripheral) {
-    if (dev_id > 14) return false;
+    if (dev_id > 7) return false;
 
     // deregister old peripheral
     remove_peripheral(io, dev_id);
 
     io->peripherals[dev_id] = peripheral;
     peripheral->io = io;
+    peripheral->dev_id = dev_id;
 
     return true;
 }
 
 void remove_peripheral(IoCtrl *io, int dev_id) {
+    assert(dev_id >= 0 && dev_id <= 7);
+
     Peripheral *old = io->peripherals[dev_id];
     if (old != nullptr && old->handler != nullptr) {
         old->handler(old, CMD_RESET, 0, 0, nullptr);
@@ -83,6 +82,7 @@ void remove_peripheral(IoCtrl *io, int dev_id) {
 }
 
 Peripheral *get_peripheral(IoCtrl *io, int dev_id) {
+    assert(dev_id >= 0 && dev_id <= 7);
     return io->peripherals[dev_id];
 }
 
@@ -107,7 +107,7 @@ static void process_out_reset(IoCtrl *io) {
     io->in_head = 0;
     io->in_tail = 0;
 
-    for (int i = 0; i < 15; i++) {
+    for (int i = 0; i < 8; i++) {
         Peripheral *p = io->peripherals[i];
         if (p != nullptr && p->handler != nullptr) {
             p->handler(p, CMD_RESET, 0, 0, nullptr);
@@ -116,48 +116,103 @@ static void process_out_reset(IoCtrl *io) {
 }
 
 static void process_out_idle(IoCtrl *io, uint8_t c) {
-    if ((c & 0b1100'0000) == 0b1000'0000) {
+    // ASCII byte
+    if (((c & (1u << 7)) == 0)) {
+        put_output_char(c);
+        return;
+    }
+
+    if (c == 0xFF) {
+        // Reset signal
+        process_out_reset(io);
+        return;
+    } 
+
+    // UTF8 2-Bytes header
+    if ((c & 0b1110'0000) == (0b1100'0000)) {
+        put_output_char(c);
+        io->bus_state = BUS_UTF8_PAYLOAD;
+        io->buf_idx = 0; 
+        io->total_len = 1;
+        return;
+    }
+
+    // UTF8 3-Bytes header
+    if ((c & 0b1111'0000) == (0b1110'0000)) {
+        put_output_char(c);
+        io->bus_state = BUS_UTF8_PAYLOAD;
+        io->buf_idx = 0; 
+        io->total_len = 2;
+        return;
+    }
+
+    // UTF8 4-Bytes header
+    if ((c & 0b1111'1000) == (0b1111'0000)) {
+        put_output_char(c);
+        io->bus_state = BUS_UTF8_PAYLOAD;
+        io->buf_idx = 0; 
+        io->total_len = 3;
+        return;
+    }
+
+    if ((c & 0b1110'0000) == 0b1000'0000) {
         // Immediate signal
-        uint8_t dev_id = (c & 0b0011'1000) >> 3;
-        uint8_t cmd = (c & 0b0000'0111);
+        uint8_t dev_id = (c & 0b0001'1100) >> 2;
+        uint8_t cmd = (c & 0b0000'0011);
 
         io->cur_type = CMD_IMMEDIATE;
         io->cur_dev = dev_id;
         io->cur_cmd = cmd;
 
         process_cmd(io);
-    } else if ((c & 0b1110'0000) == 0b1100'0000) {
+    } else if ((c & 0b1111'0000) == 0b1010'0000) {
         // Byte signal
-        uint8_t dev_id = (c & 0b0001'1100) >> 2;
-        uint8_t cmd = (c & 0b0000'0011);
+        uint8_t dev_id = (c & 0b0000'1110) >> 1;
+        uint8_t cmd = (c & 0b0000'0001);
 
         io->cur_type = CMD_BYTE;
         io->cur_dev = dev_id;
         io->cur_cmd = cmd;
         io->total_len = 1;
         io->bus_state = BUS_PAYLOAD;
-    } else if ((c & 0b1111'0000) == 0b1110'0000) {
+    } else if ((c & 0b1111'1000) == 0b1011'0000) {
         // Word signal
-        uint8_t dev_id = (c & 0b0000'1110) >> 1;
-        uint8_t cmd = (c & 0b0000'0001);
+        uint8_t dev_id = (c & 0b0000'0111);
 
         io->cur_type = CMD_WORD;
         io->cur_dev = dev_id;
-        io->cur_cmd = cmd;
+        io->cur_cmd = 0;
         io->total_len = 2;
         io->bus_state = BUS_PAYLOAD;
-    } else if (c == 0xFF) {
-        // Reset signal
-        process_out_reset(io);
-        return;
-    } else if ((c & 0b1111'0000) == 0b1111'0000) {
+    } else if ((c & 0b1111'1000) == 0b1011'1000) {
         // Burst signal
-        uint8_t dev_id = (c & 0b0000'1111);
+        uint8_t dev_id = (c & 0b0000'0111);
 
         io->cur_type = CMD_BURST;
         io->cur_dev = dev_id;
         io->cur_cmd = 0;
         io->bus_state = BUS_READ_LEN;
+    }
+}
+
+static void process_out_payload_utf8(IoCtrl *io, uint8_t c) {
+    // UTF8 continuation byte
+    bool is_continutation = (c & 0b1100'0000) == (0b1000'0000);
+
+    if (is_continutation && io->buf_idx < io->total_len) {
+        put_output_char(c);
+        io->buf_idx++;
+    } 
+    
+    // Reset bus if all bytes recieved or malformed utf8
+    if (!is_continutation || io->buf_idx == io->total_len) {
+        io->bus_state = BUS_IDLE;
+        io->buf_idx = 0;
+        io->total_len = 0;
+    }
+
+    if (!is_continutation) {
+        process_out_idle(io, c);
     }
 }
 

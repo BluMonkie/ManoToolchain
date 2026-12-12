@@ -14,6 +14,7 @@ typedef enum {
     BUS_IDLE,
     BUS_READ_LEN,
     BUS_PAYLOAD,
+    BUS_UTF8_PAYLOAD,
 } BusState;
 
 typedef struct Peripheral Peripheral;
@@ -31,7 +32,7 @@ struct Peripheral {
 
 struct IoCtrl {
     struct System *sys;
-    Peripheral *peripherals[15];
+    Peripheral *peripherals[8];
 
     BusState bus_state;
     CmdType cur_type;
