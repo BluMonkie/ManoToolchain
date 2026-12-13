@@ -117,7 +117,7 @@ The instruction at the address in `PC` is loaded into `IR`, then `PC` is increme
 
 ### 2. Decode
 The processor examines bits `[14:12]` of `IR` (the opcode) and bit `[15]` (I):
-- If opcode = `111` → register-reference instruction
+- If opcode = `111` and I = `0` → register-reference instruction
 - If opcode = `111` and I = `1` → I/O instruction
 - Otherwise → memory-reference instruction
 

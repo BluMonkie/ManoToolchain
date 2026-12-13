@@ -26,6 +26,7 @@ See [docs/Architecture.md](docs/Architecture.md) for the full architecture refer
 |-------------|--------|:------:|-------------|
 | **Assembler** | `bin/manoasm` | ✅ Complete | Translates `.masm` source into a binary memory image (`.mano`) |
 | **Emulator** | `bin/manoemu` | ✅ Complete | Loads and executes `.mano` binaries |
+| **ManoScript** | `bin/manoscript` | ✅ Complete | Compiles ManoScript (`.ms`) source into Mano assembly (`.masm`) |
 
 ---
 
@@ -41,11 +42,18 @@ mano/
 │   ├── Emulator.md
 │   ├── Instructions.md
 │   ├── IO.md
-│   └── Registers.md
+│   ├── Peripherals.md
+│   ├── Registers.md
+│   └── manoscript/         # ManoScript language & compiler docs
+│       ├── ABI.md
+│       ├── Architecture.md
+│       ├── ManoScript.md
+│       └── ManoScriptGrammar.ebnf
 ├── src/
-│   ├── common/             # Shared utilities (file I/O, dynamic array)
+│   ├── common/             # Shared utilities (arena, file I/O, vector, xmalloc)
 │   ├── manoasm/            # Assembler source
-│   └── manoemu/            # Emulator source (WIP)
+│   ├── manoemu/            # Emulator source
+│   └── manoscript/         # ManoScript compiler source
 ├── tests/
 │   └── assembler/          # Sample .masm programs
 └── bin/                    # Compiled binaries (generated)
@@ -64,6 +72,7 @@ make
 # Build a specific sub-project
 make assembler
 make emulator
+make manoscript
 
 # Clean build artifacts
 make clean
@@ -126,6 +135,8 @@ See [docs/Emulator.md](docs/Emulator.md) for the full emulator CLI reference.
 | [docs/Architecture.md](docs/Architecture.md) | Memory, bus, fetch-decode-execute cycle, I/O, and interrupts |
 | [docs/Registers.md](docs/Registers.md) | CPU registers, I/O flags, and register-transfer notation |
 | [docs/Instructions.md](docs/Instructions.md) | Full instruction set with opcodes and semantics |
+| [docs/IO.md](docs/IO.md) | I/O registers, flags, and interrupt-driven I/O |
+| [docs/Peripherals.md](docs/Peripherals.md) | Custom peripheral bus and UTF-8 transparent I/O protocol |
 | [docs/Assembly.md](docs/Assembly.md) | Assembly language syntax and formal grammar |
 
 ### Sub-projects
@@ -134,6 +145,9 @@ See [docs/Emulator.md](docs/Emulator.md) for the full emulator CLI reference.
 |----------|-------------|
 | [docs/Assembler.md](docs/Assembler.md) | Assembler CLI, pipeline internals, and sample programs |
 | [docs/Emulator.md](docs/Emulator.md) | Emulator CLI, execution pipeline, I/O model, and interrupt handling |
+| [docs/manoscript/ManoScript.md](docs/manoscript/ManoScript.md) | ManoScript language reference, builtins, and CLI usage |
+| [docs/manoscript/Architecture.md](docs/manoscript/Architecture.md) | ManoScript compiler pipeline and module architecture |
+| [docs/manoscript/ABI.md](docs/manoscript/ABI.md) | ManoScript memory layout, calling convention, and intrinsics |
 
 ---
 

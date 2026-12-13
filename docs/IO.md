@@ -233,3 +233,4 @@ ONX, DEC 0       / Next character to output
 - [Registers.md](Registers.md) — Full register and flag descriptions
 - [Instructions.md](Instructions.md) — I/O instruction opcodes and semantics
 - [Architecture.md](Architecture.md) — Fetch–decode–execute cycle and interrupt system overview
+- [Peripherals.md](Peripherals.md) — Custom peripheral bus and UTF-8 protocol layered over `INPR`/`OUTR`

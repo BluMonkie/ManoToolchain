@@ -1,17 +1,17 @@
 program = { decl | stmt } ;
 
-decl = var_decl | fun_decl | struct_decl;
+decl = var_decl | fun_decl | struct_decl | enum_decl ;
 var_decl = ["static"] , "var" , IDENTIFIER , [ ":" , type ] , [ "=" , expr] , ";" ;
 fun_decl = "fun" , IDENTIFIER , "(" , [ IDENTIFIER , ":", type , { "," , IDENTIFIER , ":", type } , [ "," ] ] , ")" , [ "->" , IDENTIFIER , ":" , type ] , block ; 
 struct_decl = "struct" , IDENTIFIER , "{", [ struct_field , { "," , struct_field} , [ "," ] ] , "}" ;
 enum_decl = "enum" , IDENTIFIER , "{" , [ IDENTIFIER , [ "=" , [ "-" ] , NUMBER ] , { "," , IDENTIFIER , [ "=" , [ "-" ] , NUMBER ] } , [ "," ] ], "}" ;
 struct_field = IDENTIFIER , ":" , type ;
 stmt = asm | block | if_stmt | while_stmt | repeat_stmt | break_stmt | continue_stmt | return_stmt | expr_stmt ;
-asm = "asm" , "{" , { ASM_INST } , "}" ;
+asm = "asm" , "{" , ASM_BLOCK , "}" ;
 block = "{" , { stmt | decl } , "}" ;
 if_stmt = "if" , "(" , expr , ")" , ( decl | stmt) , [ "else" , ( decl | stmt ) ] ;
 while_stmt = "while" , "(" , expr , ")" , ( decl | stmt ) ;
-repeat_stmt = "repeat_stmt" , "(", expr , ")" , ( decl | stmt ) ;
+repeat_stmt = "repeat" , "(" , expr , ")" , ( decl | stmt ) ;
 break_stmt = "break" , ";" ;
 continue_stmt = "continue" , ";" ;
 return_stmt = "return" , ";";
@@ -35,3 +35,9 @@ type = type_postfix;
 type_postfix = type_primary, { ( "*" | ( "[" , [ NUMBER ] , "]" ) ) } ;
 type_primary = ( [ "@" ] , IDENTIFIER ) | ( "(" , type , ")" ) | type_fun;
 type_fun = "fun" , "(" , [ type , { "," , type } , [ "," ] ] , ")" , [ "->" , type ];
+
+(* Terminals *)
+(* IDENTIFIER : [A-Za-z_][A-Za-z0-9_]*                                              *)
+(* NUMBER     : [0-9]+ [ "u" ]                                                      *)
+(* LITERAL    : NUMBER | "true" | "false" | CHAR_LITERAL | STRING_LITERAL           *)
+(* ASM_BLOCK  : raw text inside asm { ... } up to closing '}' ($var, %label subst.) *)
