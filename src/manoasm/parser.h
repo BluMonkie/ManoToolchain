@@ -4,6 +4,10 @@
 #include "common/vector.h"
 #include "symbols.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 typedef struct {
     char *src;
     bool had_error;
@@ -16,3 +20,7 @@ typedef struct {
 
 ParserState parser_new(char *src, Vector tokens);
 void parse_tokens(ParserState *state);
+
+#ifdef __cplusplus
+}
+#endif

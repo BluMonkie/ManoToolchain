@@ -2,6 +2,10 @@
 
 #include <stdbool.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 typedef struct {
     bool had_error;
     bool debug;
@@ -15,3 +19,7 @@ typedef struct {
 } CliOptions;
 
 CliOptions parse_cli_arguments(int argc, char **argv);
+
+#ifdef __cplusplus
+}
+#endif

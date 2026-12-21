@@ -6,6 +6,10 @@
 #include "symbol_map.h"
 #include "intrinsics.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 typedef struct {
     Vector instructions;
     Program *program;
@@ -26,3 +30,7 @@ CodegenState codegen_new(Program *program, SymbolMap *symbols);
 void codegen_free(CodegenState *state);
 
 void emit_instructions(CodegenState *state);
+
+#ifdef __cplusplus
+}
+#endif

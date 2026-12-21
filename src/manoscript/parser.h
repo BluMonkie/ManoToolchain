@@ -4,6 +4,10 @@
 #include "ast.h"
 #include "common/arena.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 typedef struct {
     const char *src;
     bool had_error;
@@ -16,3 +20,7 @@ typedef struct {
 ParserState parser_new();
 Program parse_program(ParserState *state, const char *src, Vector tokens);
 Program parse_program_builtin(ParserState *state, const char *src, Vector tokens);
+
+#ifdef __cplusplus
+}
+#endif

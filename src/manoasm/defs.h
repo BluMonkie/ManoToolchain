@@ -4,6 +4,10 @@
 #include <stdint.h>
 #include <stdbool.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #define INVALID_ADDRESS UINT16_MAX
 
 typedef uint16_t Address;
@@ -90,3 +94,7 @@ typedef struct {
     bool operand_pending;
     Token *symbolic_address;
 } Statement;
+
+#ifdef __cplusplus
+}
+#endif

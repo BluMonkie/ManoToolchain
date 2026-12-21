@@ -1,5 +1,9 @@
 #pragma once
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 typedef enum {
     INT_CMP_UGN_LS,
     INT_CMP_UGN_GR,
@@ -27,3 +31,7 @@ typedef struct {
     const char *arg_labels[2];
     const char *rem_label; // Used only by / and % operators
 } IntrinsicEntry;
+
+#ifdef __cplusplus
+}
+#endif

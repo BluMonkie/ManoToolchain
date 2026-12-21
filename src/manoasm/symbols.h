@@ -3,6 +3,10 @@
 #include "defs.h"
 #include "common/vector.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 typedef struct {
     Token identifier;
     Address location;
@@ -23,3 +27,7 @@ void symbol_define(SymbolTable *table, Token identifier, Address location);
 const SymbolLocation *symbol_find(SymbolTable *table, Token identifier);
 
 Address symbol_locate(SymbolTable *table, Token identifier);
+
+#ifdef __cplusplus
+}
+#endif

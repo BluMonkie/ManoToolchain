@@ -4,12 +4,20 @@
 #include <stdbool.h>
 #include "io_ctrl.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #define MANO_MEMORY_SIZE 4096
 #define INVALID_ADDRESS 0xFFFF
 #define MANO_ADDRESS_MASK 0xFFF 
 
 #define INTERRUPT_ADDRESS 0x0000
 #define ISR_ADDRESS 0x0001
+
+#ifdef __cplusplus
+extern "C" {
+#endif
 
 typedef uint16_t Word;
 typedef uint16_t Address;
@@ -97,3 +105,11 @@ static inline Address address_inc(Address a) {
 static inline Address address_from_word(Word word) {
     return word & MANO_ADDRESS_MASK;
 }
+
+#ifdef __cplusplus
+}
+#endif
+
+#ifdef __cplusplus
+}
+#endif

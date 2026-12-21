@@ -2,6 +2,10 @@
 
 #include <stddef.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #define VECTOR_GROWTH_FACTOR 2
 
 typedef struct {
@@ -21,3 +25,7 @@ void *vector_at(Vector *vec, size_t index);
 const void *vector_at_const(const Vector *vec, size_t index);
 
 void vector_free(Vector *vec);
+
+#ifdef __cplusplus
+}
+#endif

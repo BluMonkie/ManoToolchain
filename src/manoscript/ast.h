@@ -4,6 +4,10 @@
 #include "common/vector.h"
 #include <stddef.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 typedef struct TypeAst TypeAst;
 
 typedef enum {
@@ -280,3 +284,7 @@ struct Stmt {
 typedef struct {
     Vector statements;
 } Program;
+
+#ifdef __cplusplus
+}
+#endif

@@ -6,6 +6,10 @@
 #include <stdbool.h>
 #include <string.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 typedef struct Symbol Symbol;
 
 typedef struct {
@@ -241,3 +245,7 @@ typedef enum {
     VISIT_VISITING,
     VISIT_VISITED,
 } VisitState;
+
+#ifdef __cplusplus
+}
+#endif

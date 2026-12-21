@@ -2,6 +2,14 @@
 
 #include <stdint.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 typedef enum {
     CMD_IMMEDIATE,
     CMD_BYTE,
@@ -57,3 +65,11 @@ bool send_data(IoCtrl *io, uint8_t data);
 bool register_peripheral(IoCtrl *io, uint8_t dev_id, Peripheral *peripheral);
 void remove_peripheral(IoCtrl *io, int dev_id);
 Peripheral *get_peripheral(IoCtrl *io, int dev_id);
+
+#ifdef __cplusplus
+}
+#endif
+
+#ifdef __cplusplus
+}
+#endif

@@ -4,6 +4,10 @@
 #include "symbol_map.h"
 #include "common/vector.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 typedef struct {
     Program program;
     SymbolMap *symbols;
@@ -21,3 +25,7 @@ AnalyzerState analyzer_new(Program program, SymbolMap *symbols);
 void analyzer_free(AnalyzerState *state);
 
 void analyze_program(AnalyzerState *state);
+
+#ifdef __cplusplus
+}
+#endif

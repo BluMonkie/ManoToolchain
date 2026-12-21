@@ -8,6 +8,10 @@
 #include "common/vector.h"
 #include "defs.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 typedef struct Scope {
     struct Scope *parent;
     Vector symbols;
@@ -126,3 +130,7 @@ void symbol_pop_scope(SymbolMap *map);
 
 ManoType get_type(SymbolMap *map, int line, TypeAst *type);
 size_t get_type_size(ManoType type);
+
+#ifdef __cplusplus
+}
+#endif

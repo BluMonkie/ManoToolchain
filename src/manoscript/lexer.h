@@ -4,6 +4,10 @@
 #include "defs.h"
 #include "common/vector.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 typedef struct {
     const char *src;
     size_t begin;
@@ -15,3 +19,7 @@ typedef struct {
 
 LexerState lexer_new(const char *src);
 void scan_tokens(LexerState *state);
+
+#ifdef __cplusplus
+}
+#endif
