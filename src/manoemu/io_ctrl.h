@@ -6,9 +6,8 @@
 extern "C" {
 #endif
 
-#ifdef __cplusplus
-extern "C" {
-#endif
+#define IN_BUS_SIZE 4096
+#define OUT_BUS_SIZE 256
 
 typedef enum {
     CMD_IMMEDIATE,
@@ -48,11 +47,11 @@ struct IoCtrl {
     uint8_t cur_cmd;
     uint16_t total_len;
     uint16_t buf_idx;
-    uint8_t bus_buf[256];
+    uint8_t bus_buf[OUT_BUS_SIZE];
 
-    uint8_t in_buf[256];
-    uint8_t in_head;
-    uint8_t in_tail;
+    uint8_t in_buf[IN_BUS_SIZE];
+    uint16_t in_head;
+    uint16_t in_tail;
 };
 
 IoCtrl io_new(struct System *sys);
@@ -65,10 +64,6 @@ bool send_data(IoCtrl *io, uint8_t data);
 bool register_peripheral(IoCtrl *io, uint8_t dev_id, Peripheral *peripheral);
 void remove_peripheral(IoCtrl *io, int dev_id);
 Peripheral *get_peripheral(IoCtrl *io, int dev_id);
-
-#ifdef __cplusplus
-}
-#endif
 
 #ifdef __cplusplus
 }

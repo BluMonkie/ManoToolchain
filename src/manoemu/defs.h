@@ -15,10 +15,6 @@ extern "C" {
 #define INTERRUPT_ADDRESS 0x0000
 #define ISR_ADDRESS 0x0001
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef uint16_t Word;
 typedef uint16_t Address;
 typedef uint8_t IO;
@@ -105,10 +101,6 @@ static inline Address address_inc(Address a) {
 static inline Address address_from_word(Word word) {
     return word & MANO_ADDRESS_MASK;
 }
-
-#ifdef __cplusplus
-}
-#endif
 
 #ifdef __cplusplus
 }

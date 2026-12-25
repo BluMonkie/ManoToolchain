@@ -8,10 +8,6 @@
 extern "C" {
 #endif
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct {
     bool had_error;
     
@@ -22,10 +18,6 @@ typedef struct {
 } CliOptions;
 
 CliOptions parse_cli_arguments(int argc, char **argv);
-
-#ifdef __cplusplus
-}
-#endif
 
 #ifdef __cplusplus
 }

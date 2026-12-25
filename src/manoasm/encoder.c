@@ -2,6 +2,7 @@
 #include <assert.h>
 
 #include "encoder.h"
+#include "defs.h"
 
 #define INDIRECT_MASK (1u << 15)
 

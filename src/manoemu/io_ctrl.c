@@ -35,7 +35,7 @@ bool is_in_avbl(IoCtrl *io) {
 uint8_t process_in(IoCtrl *io) {
     if (io->in_head != io->in_tail) {
         uint8_t c = io->in_buf[io->in_head];
-        io->in_head++;
+        io->in_head = (io->in_head + 1) % IN_BUS_SIZE;
 
         return c;
     }
@@ -48,12 +48,13 @@ void io_ctrl_flush() {
 }
 
 bool send_data(IoCtrl *io, uint8_t data) {
-    if (io->in_head == (uint8_t)(io->in_tail + 1)) {
+    if (io->in_head == (io->in_tail + 1) % IN_BUS_SIZE) {
         // buffer full
         return false;
     }
 
-    io->in_buf[io->in_tail++] = data;   
+    io->in_buf[io->in_tail] = data;   
+    io->in_tail = (io->in_tail + 1) % IN_BUS_SIZE;
     return true;
 }
 
