@@ -37,9 +37,18 @@ struct Peripheral {
     CmdHandler handler;
 };
 
+typedef struct {
+    void *ctx;
+    bool (*in_avbl_handler)(void *ctx);
+    void (*out_handler)(void *ctx, char c);
+    char (*in_handler)(void *ctx);
+    void (*io_flush_handler)(void *ctx);
+} RawIoHandler;
+
 struct IoCtrl {
     struct System *sys;
     Peripheral *peripherals[8];
+    RawIoHandler raw_io;
 
     BusState bus_state;
     CmdType cur_type;
@@ -54,11 +63,11 @@ struct IoCtrl {
     uint16_t in_tail;
 };
 
-IoCtrl io_new(struct System *sys);
+IoCtrl io_new(struct System *sys, RawIoHandler io_handler);
 void process_out(IoCtrl *io, uint8_t c);
 bool is_in_avbl(IoCtrl *io);
 uint8_t process_in(IoCtrl *io);
-void io_ctrl_flush();
+void io_ctrl_flush(IoCtrl *io);
 bool send_data(IoCtrl *io, uint8_t data);
 
 bool register_peripheral(IoCtrl *io, uint8_t dev_id, Peripheral *peripheral);

@@ -80,7 +80,7 @@ static void check_io(System *sys) {
             sys->cpu.FGO = true;
         }
     }
-    io_ctrl_flush();
+    io_ctrl_flush(&sys->io);
 }
 
 static void run_cycle(System *sys) {

@@ -8,15 +8,31 @@
 #include "io_ctrl.h"
 #include "cli.h"
 
-void print_help() {
+static void print_help() {
     printf("ManoEMU - A mano basic assembly assembler\n");
     printf("Usage: manoemu [options] input_file.mano\n");
     printf("Valid options: --help, --version, --freq freq_in_hz\n");
 }
 
-void print_version() {
+static void print_version() {
     printf("ManoEMU - A mano basic instruction emulator\n");
     printf("Version v1.0.0\n");
+}
+
+static bool in_avbl_handler(void *) {
+    return is_input_available();
+}
+
+static char input_handler(void *) {
+    return get_input_char();
+}
+
+static void output_handler(void *, char c) {
+    put_output_char(c);
+}
+
+static void io_flush_handler(void *) {
+    io_flush();
 }
 
 int main(int argc, char **argv) {
@@ -45,7 +61,12 @@ int main(int argc, char **argv) {
     System system = {
         .freq = options.freq,
     };
-    system.io = io_new(&system);
+    system.io = io_new(&system, (RawIoHandler) {
+        .in_avbl_handler = in_avbl_handler,
+        .in_handler = input_handler,
+        .out_handler = output_handler,
+        .io_flush_handler = io_flush_handler,
+    });
 
     uint16_t *prog;
     size_t prog_len;

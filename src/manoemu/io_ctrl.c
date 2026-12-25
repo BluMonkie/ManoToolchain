@@ -1,5 +1,4 @@
 #include "io_ctrl.h"
-#include "common/io_utils.h"
 #include <assert.h>
 #include <stdint.h>
 
@@ -10,9 +9,12 @@ static void process_out_payload_utf8(IoCtrl *io, uint8_t c);
 static void process_out_payload(IoCtrl *io, uint8_t c);
 static void process_out_read_len(IoCtrl *io, uint8_t c);
 
-IoCtrl io_new(struct System *sys) {
+IoCtrl io_new(struct System *sys, RawIoHandler io_handler) {
+    assert(io_handler.in_avbl_handler != nullptr && io_handler.in_handler != nullptr && io_handler.out_handler != nullptr && io_handler.io_flush_handler != nullptr);
+
     return (IoCtrl) {
         .sys = sys,
+        .raw_io = io_handler,
     };
 }
 
@@ -29,7 +31,7 @@ void process_out(IoCtrl *io, uint8_t c) {
 }
 
 bool is_in_avbl(IoCtrl *io) {
-    return (io->in_head != io->in_tail) || is_input_available();
+    return (io->in_head != io->in_tail) || io->raw_io.in_avbl_handler(io->raw_io.ctx);
 }
 
 uint8_t process_in(IoCtrl *io) {
@@ -40,11 +42,11 @@ uint8_t process_in(IoCtrl *io) {
         return c;
     }
 
-    return get_input_char();
+    return io->raw_io.in_handler(io->raw_io.ctx);
 }
 
-void io_ctrl_flush() {
-    io_flush();
+void io_ctrl_flush(IoCtrl *io) {
+    io->raw_io.io_flush_handler(io->raw_io.ctx);
 }
 
 bool send_data(IoCtrl *io, uint8_t data) {
@@ -119,7 +121,7 @@ static void process_out_reset(IoCtrl *io) {
 static void process_out_idle(IoCtrl *io, uint8_t c) {
     // ASCII byte
     if (((c & (1u << 7)) == 0)) {
-        put_output_char(c);
+        io->raw_io.out_handler(io->raw_io.ctx, c);
         return;
     }
 
@@ -131,7 +133,7 @@ static void process_out_idle(IoCtrl *io, uint8_t c) {
 
     // UTF8 2-Bytes header
     if ((c & 0b1110'0000) == (0b1100'0000)) {
-        put_output_char(c);
+        io->raw_io.out_handler(io->raw_io.ctx, c);
         io->bus_state = BUS_UTF8_PAYLOAD;
         io->buf_idx = 0; 
         io->total_len = 1;
@@ -140,7 +142,7 @@ static void process_out_idle(IoCtrl *io, uint8_t c) {
 
     // UTF8 3-Bytes header
     if ((c & 0b1111'0000) == (0b1110'0000)) {
-        put_output_char(c);
+        io->raw_io.out_handler(io->raw_io.ctx, c);
         io->bus_state = BUS_UTF8_PAYLOAD;
         io->buf_idx = 0; 
         io->total_len = 2;
@@ -149,7 +151,7 @@ static void process_out_idle(IoCtrl *io, uint8_t c) {
 
     // UTF8 4-Bytes header
     if ((c & 0b1111'1000) == (0b1111'0000)) {
-        put_output_char(c);
+        io->raw_io.out_handler(io->raw_io.ctx, c);
         io->bus_state = BUS_UTF8_PAYLOAD;
         io->buf_idx = 0; 
         io->total_len = 3;
@@ -201,7 +203,7 @@ static void process_out_payload_utf8(IoCtrl *io, uint8_t c) {
     bool is_continutation = (c & 0b1100'0000) == (0b1000'0000);
 
     if (is_continutation && io->buf_idx < io->total_len) {
-        put_output_char(c);
+        io->raw_io.out_handler(io->raw_io.ctx, c);
         io->buf_idx++;
     } 
     
